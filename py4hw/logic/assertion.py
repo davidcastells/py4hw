@@ -74,6 +74,9 @@ class AssertNotAllActive(Logic):
         for idx, p in enumerate(ins):
             self.addIn(f'in{idx}', p)
             
+    def isSynthesizable(self):
+        return False
+    
     def monitor(self):
         diff_than_zero = 0
         active = []
