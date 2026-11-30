@@ -7,6 +7,8 @@ Created on Mon Oct  5 23:06:07 2026
 
 
 import py4hw
+import re
+
 
 class alt_jtag_atlantic (py4hw.Logic):
     
@@ -68,4 +70,187 @@ class alt_jtag_atlantic (py4hw.Logic):
         ret += '.t_pause()'
         ret += ');'
 
+        return ret
+
+
+
+
+def _parse_int(s, radix):
+    s = s.strip()
+    return int(s, {'HEX': 16, 'BIN': 2, 'DEC': 10, 'UNS': 10, 'OCT': 8}[radix])
+
+
+def load_mif(path, depth, width):
+    """Parse a Quartus .mif file into a list of `depth` ints."""
+    mem = [0] * depth
+    addr_radix, data_radix = 'HEX', 'HEX'
+    in_content = False
+    text = open(path).read()
+    text = re.sub(r'--.*', '', text)            # line comments
+    text = re.sub(r'%.*?%', '', text, flags=re.S)  # block comments
+    for stmt in text.split(';'):
+        stmt = stmt.strip()
+        if not stmt:
+            continue
+        up = stmt.upper()
+        m = re.match(r'ADDRESS_RADIX\s*=\s*(\w+)', up)
+        if m:
+            addr_radix = m.group(1)
+            continue
+        m = re.match(r'DATA_RADIX\s*=\s*(\w+)', up)
+        if m:
+            data_radix = m.group(1)
+            continue
+        if up.startswith('CONTENT'):
+            in_content = True
+            continue
+        if up == 'END':
+            break
+        if not in_content or ':' not in stmt:
+            continue
+        lhs, rhs = [x.strip() for x in stmt.split(':', 1)]
+        vals = [_parse_int(v, data_radix) for v in rhs.split()]
+        if lhs.startswith('['):
+            lo, hi = lhs.strip('[]').split('..')
+            lo, hi = _parse_int(lo, addr_radix), _parse_int(hi, addr_radix)
+            for a in range(lo, hi + 1):
+                mem[a] = vals[0] & ((1 << width) - 1)
+        else:
+            a = _parse_int(lhs, addr_radix)
+            for i, v in enumerate(vals):
+                mem[a + i] = v & ((1 << width) - 1)
+    return mem
+
+
+def load_hex(path, depth, width):
+    """Parse an Intel HEX file (byte addressed) into a list of `depth` words."""
+    mem = [0] * depth
+    bpw = (width + 7) // 8                      # bytes per word
+    base = 0
+    for line in open(path):
+        line = line.strip()
+        if not line.startswith(':'):
+            continue
+        n = int(line[1:3], 16)
+        off = int(line[3:7], 16)
+        typ = int(line[7:9], 16)
+        data = bytes.fromhex(line[9:9 + 2 * n])
+        if typ == 0:
+            for i, byte in enumerate(data):
+                baddr = base + off + i
+                w, k = divmod(baddr, bpw)       # little-endian words
+                if w < depth:
+                    mem[w] |= byte << (8 * k)
+        elif typ == 4:
+            base = int.from_bytes(data, 'big') << 16
+        elif typ == 1:
+            break
+    return [v & ((1 << width) - 1) for v in mem]
+
+
+class alt_sync_ram(py4hw.Logic):
+    """
+    Wrapper for Quartus altsyncram.
+
+    Single port  (raddr=None):  address / data / we / q
+    Simple dual  (raddr given): write on address/data/we, read on raddr -> q
+
+    init_file: path to a .mif or .hex file (None = no initialization).
+               The same file is used by the simulator model and is emitted
+               as the INIT_FILE parameter in the generated Verilog.
+    The read is synchronous (one cycle latency, unregistered output).
+    """
+
+    def __init__(self, parent, name, address, data, we, q,
+                 raddr=None, init_file=None, depth=None
+                 #,                 device_family='Cyclone V'
+                 ):
+
+        super().__init__(parent, name)
+
+        assert we.getWidth() == 1
+        assert data.getWidth() == q.getWidth()
+        if raddr is not None:
+            assert raddr.getWidth() == address.getWidth()
+
+        self.address = self.addIn('address', address)
+        self.data = self.addIn('data', data)
+        self.we = self.addIn('we', we)
+        self.raddr = self.addIn('raddr', raddr) if raddr is not None else None
+        self.q = self.addOut('q', q)
+
+        self.width = data.getWidth()
+        self.addr_width = address.getWidth()
+        self.depth = depth if depth is not None else (1 << self.addr_width)
+        assert self.depth <= (1 << self.addr_width)
+
+        self.init_file = init_file
+        #self.device_family = device_family
+        self.dual = raddr is not None
+
+        # simulation model
+        self.mem = [0] * self.depth
+        if init_file is not None:
+            low = init_file.lower()
+            if low.endswith('.mif'):
+                self.mem = load_mif(init_file, self.depth, self.width)
+            elif low.endswith('.hex') or low.endswith('.ihx') :
+                self.mem = load_hex(init_file, self.depth, self.width)
+            else:
+                raise ValueError('init_file must be .mif, .hex, or .ihx')
+
+    # def structureName(self):
+    #     # one Verilog module per distinct configuration
+    #     tag = 'dp' if self.dual else 'sp'
+    #     h = abs(hash(self.init_file)) % 100000 if self.init_file else 0
+    #     return f'alt_sync_ram_{tag}_{self.width}x{self.depth}_{h}'
+
+    def clock(self):
+        mask = (1 << self.width) - 1
+        a = self.address.get()
+        ra = self.raddr.get() if self.dual else a
+        # read-during-write returns the new data (matches NEW_DATA mode)
+        if self.we.get() and a < self.depth:
+            self.mem[a] = self.data.get() & mask
+            if ra == a:
+                self.q.prepare(self.mem[a])
+                return
+        self.q.prepare(self.mem[ra] if ra < self.depth else 0)
+
+    def verilogBody(self):
+        ret = ''
+        ret += 'altsyncram #(\n'
+        if self.dual:
+            ret += '  .operation_mode("DUAL_PORT"),\n'
+            ret += f'  .width_b({self.width}),\n'
+            ret += f'  .widthad_b({self.addr_width}),\n'
+            ret += f'  .numwords_b({self.depth}),\n'
+            ret += '  .outdata_reg_b("UNREGISTERED"),\n'
+            ret += '  .address_reg_b("CLOCK0"),\n'
+            ret += '  .rdcontrol_reg_b("CLOCK0"),\n'
+            ret += '  .read_during_write_mode_mixed_ports("DONT_CARE"),\n'
+        else:
+            ret += '  .operation_mode("SINGLE_PORT"),\n'
+            ret += '  .outdata_reg_a("UNREGISTERED"),\n'
+            ret += '  .read_during_write_mode_port_a("NEW_DATA_NO_NBE_READ"),\n'
+        ret += f'  .width_a({self.width}),\n'
+        ret += f'  .widthad_a({self.addr_width}),\n'
+        ret += f'  .numwords_a({self.depth}),\n'
+        ret += '  .width_byteena_a(1),\n'
+        if self.init_file is not None:
+            path = self.init_file.replace('\\', '/')
+            ret += f'  .init_file("{path}"),\n'
+        #ret += f'  .intended_device_family("{self.device_family}"),\n'
+        ret += '  .lpm_type("altsyncram")\n'
+        ret += ') i0 (\n'
+        ret += '  .clock0(clk),\n'
+        ret += '  .address_a(address),\n'
+        ret += '  .data_a(data),\n'
+        ret += '  .wren_a(we),\n'
+        if self.dual:
+            ret += '  .address_b(raddr),\n'
+            ret += '  .q_b(q)\n'
+        else:
+            ret += '  .q_a(q)\n'
+        ret += ');\n'
         return ret
