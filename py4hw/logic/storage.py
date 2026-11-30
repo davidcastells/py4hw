@@ -332,20 +332,34 @@ class AsynchronousROM(Logic):
         self.readdata.put(self.data[radd])
 
     def verilogBody(self):
-        numcells = 1 << self.read_address.getWidth()
+        aw = self.read_address.getWidth()
+        numcells = 1 << aw
         w = self.readdata.getWidth()
         
-        s = f'reg [{w-1}:0] mem [0:{numcells-1}];\n\n'
+        # s = f'reg [{w-1}:0] mem [0:{numcells-1}];\n\n'
         
-        # Initialize ROM contents using initial block
-        s += 'initial begin\n'
+        # # Initialize ROM contents using initial block
+        # s += 'initial begin\n'
+        # for addr, val in enumerate(self.data):
+        #     s += f'    mem[{addr}] = {w}\'h{val:x};\n'
+        # s += 'end\n\n'
+        
+        # # Asynchronous combinational read
+        # s += 'assign readdata = mem[read_address];\n'
+        
+        s = f'reg  [{w-1}:0] reg_readdata;\n'
+        s += 'always @(*) begin\n'
+        s += 'case (read_address)\n'
         for addr, val in enumerate(self.data):
-            s += f'    mem[{addr}] = {w}\'h{val:x};\n'
-        s += 'end\n\n'
+            if (val != 0):
+                s += f"{aw}'h{addr:X}: reg_readdata <= {w}'h{val:X};\n"
+            
+        s += f"default: reg_readdata <= {w}'h0;\n"
+        s += 'endcase\n'
+        s += 'end\n'
         
-        # Asynchronous combinational read
-        s += 'assign readdata = mem[read_address];\n'
-
+        s += 'assign readdata = reg_readdata;\n'
+    
         return s
     
 class SynchronousMemory(Logic):
