@@ -119,6 +119,9 @@ class Waveform(Logic):
             else:
                 self.format.append('{:X}')
 
+    def isSynthesizable(self):
+        return False
+    
     @staticmethod
     def getwire(x):
         if isinstance(x, Wire):
