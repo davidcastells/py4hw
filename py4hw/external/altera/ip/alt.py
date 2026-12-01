@@ -218,6 +218,9 @@ class alt_sync_ram(py4hw.Logic):
         self.q.prepare(self.mem[ra] if ra < self.depth else 0)
 
     def verilogBody(self):
+    
+        clkname = self.getTop().clockDriver.name
+    
         ret = ''
         ret += 'altsyncram #(\n'
         if self.dual:
@@ -243,7 +246,7 @@ class alt_sync_ram(py4hw.Logic):
         #ret += f'  .intended_device_family("{self.device_family}"),\n'
         ret += '  .lpm_type("altsyncram")\n'
         ret += ') i0 (\n'
-        ret += '  .clock0(clk),\n'
+        ret += f'  .clock0({clkname}),\n'
         ret += '  .address_a(address),\n'
         ret += '  .data_a(data),\n'
         ret += '  .wren_a(we),\n'
