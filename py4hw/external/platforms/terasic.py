@@ -147,28 +147,33 @@ class DE0(py4hw.HWSystem):
         print('Build Edalize')
         backend.build()
     
+
     def download(self, projectDir):
-        tool='quartus'
+        from edalize.quartus import Quartus
+    
         top_name = self.name
-        
-        files=[]
-        parameters={
-              'cable': {'datatype': 'string', 'paramtype': 'generic', 'default':'USB-Blaster'},
-              'board_device_index': {'datatype': 'string', 'paramtype': 'generic', 'default':'1'},
-              }
-
+    
+        info = self.getFPGADeviceInfo()
+    
         edam = {
-          'files'        : files,
-          'name'         : top_name,
-          'parameters'   : parameters,
-          'toplevel'     : top_name,
-        }        
-
-        backend = edatool.get_edatool(tool)(edam=edam, work_root=projectDir, verbose=True)
-
+            'name': top_name,
+            'files': [],
+            'toplevel': top_name,
+            'tool_options': {                
+                'quartus': {
+                    'family': info['family'],     # same values as in build()
+                    'device': info['device'],
+                    #'cable': '"USB-BlasterII"',        # optional, see notes
+                    #'board_device_index': '2',     # optional, see notes
+                    'pgm':'quartus',
+                }
+            }
+        }
+    
+        backend = Quartus(edam=edam, work_root=projectDir, verbose=True)
         print('Download bitstream')
-        backend.run()
-
+        backend.run()    # runs: quartus_pgm --mode=jtag -o "p;<top_name>.sof..."
+        
     def getInputKey(self):
         key = self.wire('BUTTON', 3)
         self.addIn('BUTTON', key)
