@@ -147,7 +147,6 @@ class DE0(py4hw.HWSystem):
         print('Build Edalize')
         backend.build()
     
-<<<<<<< HEAD
 
     def download(self, projectDir):
         from edalize.quartus import Quartus
