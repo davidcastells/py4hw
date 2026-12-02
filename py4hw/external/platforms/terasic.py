@@ -177,6 +177,12 @@ class DE0(py4hw.HWSystem):
         keyn = self.wire('BUTTONn', 3)
         py4hw.Not(self, 'BUTTONn', key, keyn)
         return keyn
+    
+    def getSwitch(self):
+        switch = self.wire('SW', 10)
+        self.addIn('SW', switch)
+        
+        return switch
         
     def getOutputHex(self, i):
         assert(i >= 0 and i <= 5)
