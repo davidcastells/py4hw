@@ -9,7 +9,7 @@ Created on Sun Sep 20 08:50:24 2026
 import py4hw
 import py4hw.debug
 import pytest
-from py4hw.cover import ToggleCoverage
+from py4hw.toggle_coverage import ToggleCoverage
 
 
 class Test_RingCounter:
@@ -55,16 +55,15 @@ class Test_RingCounter:
         py4hw.debug.checkIntegrity(sys)
 
     def test_rotate(self):
-        # reset, then enable pulses: q rota un bit a la izquierda en cada pulso
         sys, reset, enable, q, q_init = self.circuit
         sim = sys.getSimulator()
 
-        reset.put(1)                                  # reset: vuelven a su valor inicial
+        reset.put(1)
         enable.put(0)
         sim.clk(1)
         reset.put(0)
 
-        exp, exp_init = 0b00000001, 0b00000010        # init=0 e init=1
+        exp, exp_init = 0b00000001, 0b00000010
         assert(q.get() == exp)
         assert(q_init.get() == exp_init)
         for e_v in [0, 1, 1, 1, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 1]:

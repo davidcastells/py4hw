@@ -6,7 +6,7 @@ Created on Tue Feb  1 13:46:38 2022
 """
 import py4hw
 import pytest
-from py4hw.cover import ToggleCoverage
+from py4hw.toggle_coverage import ToggleCoverage
 
 
 class Test_Sub:
@@ -42,6 +42,18 @@ class Test_Sub:
             vr = t[2] & ((1<<32)-1)
 
             assert(self.get_result(self.circuit, False, va, vb) == vr)
+
+        import random
+        rng = random.Random(1)
+        sys, a, b, r, rs = self.circuit
+        for _ in range(200):
+            va = rng.getrandbits(32)
+            vb = rng.getrandbits(32)
+            a.put(va)
+            b.put(vb)
+            sys.getSimulator().clk(1)
+            assert(r.get() == (va - vb) & 0xFFFFFFFF)
+            assert(rs.get() == (va - vb) & 0xFFFFFFFF)
 
     def test_sub_signed(self):
         battery = [[1, 1, 0],

@@ -9,7 +9,7 @@ import pytest
 from py4hw.helper import *
 import random
 import math
-from py4hw.cover import ToggleCoverage
+from py4hw.toggle_coverage import ToggleCoverage
 
 
 class Test_Shift:
@@ -18,7 +18,6 @@ class Test_Shift:
     def setup_class(cls):
         sys = py4hw.HWSystem()
 
-        # 32 bits: shift by a variable amount
         a32 = sys.wire('a32', 32)
         b5 = sys.wire('b5', 5)
         l32 = sys.wire('l32', 32)
@@ -26,7 +25,6 @@ class Test_Shift:
         py4hw.ShiftLeft(sys, 'left', a32, b5, l32 )
         py4hw.ShiftRight(sys, 'right', a32, b5, r32 )
 
-        # 56 bits: variable shift right and constant shifts
         a56 = sys.wire('a56', 56)
         b8 = sys.wire('b8', 8)
         r64 = sys.wire('r64', 64)
@@ -70,6 +68,24 @@ class Test_Shift:
         sys.getSimulator().clk(1)
 
         assert(r64.get() == exp_r)
+
+        import random
+        rng = random.Random(1)
+        for _ in range(200):
+            va32 = rng.getrandbits(32)
+            vb5 = rng.getrandbits(5)
+            va56 = rng.getrandbits(56)
+            vb8 = rng.getrandbits(8)
+            a32.put(va32)
+            b5.put(vb5)
+            a56.put(va56)
+            b8.put(vb8)
+            sys.getSimulator().clk(1)
+            assert(l32.get() == (va32 << vb5) & 0xFFFFFFFF)
+            assert(r32.get() == va32 >> vb5)
+            assert(r64.get() == va56 >> vb8)
+            assert(rk64.get() == va56 >> 5)
+            assert(lk64.get() == (va56 << 5) & ((1 << 64) - 1))
 
     def test_random(self):
         sys, a32, b5, l32, r32, a56, b8, r64, rk64, lk64 = self.circuit

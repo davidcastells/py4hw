@@ -1,7 +1,7 @@
 import py4hw
 import py4hw.debug
 import pytest
-from py4hw.cover import ToggleCoverage
+from py4hw.toggle_coverage import ToggleCoverage
 
 
 class Test_Mul:
@@ -44,6 +44,17 @@ class Test_Mul:
         sys.getSimulator().clk(1)
 
         assert(r.get() == (7*3))
+
+        import random
+        rng = random.Random(1)
+        for _ in range(200):
+            va = rng.getrandbits(32)
+            vb = rng.getrandbits(32)
+            a.put(va)
+            b.put(vb)
+            sys.getSimulator().clk(1)
+            assert(r.get() == (va * vb) & 0xFFFFFFFF)
+            assert(rs.get() == (va * vb) & 0xFFFFFFFF)
 
 
     def test_neg(self):

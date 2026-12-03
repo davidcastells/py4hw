@@ -7,7 +7,7 @@ Created on Sun Aug 17 11:30:56 2025
 
 import py4hw
 import pytest
-from py4hw.cover import ToggleCoverage
+from py4hw.toggle_coverage import ToggleCoverage
 
 
 class Test_Stack:
@@ -31,12 +31,12 @@ class Test_Stack:
         hw, din, dout, push, pop = self.circuit
         sim = hw.getSimulator()
 
-        din.put(7)                                    # apilar un valor
+        din.put(7)
         push.put(1)
         pop.put(0)
         sim.clk(1)
 
-        push.put(0)                                   # desapilarlo
+        push.put(0)
         pop.put(1)
         sim.clk(1)
         assert(dout.get() == 7)
@@ -45,15 +45,15 @@ class Test_Stack:
         hw, din, dout, push, pop = self.circuit
         sim = hw.getSimulator()
 
-        stack = []                                    # modelo de referencia
-        for v in [1, 2, 3]:                           # apilar 1, 2, 3
+        stack = []
+        for v in [1, 2, 3]:
             din.put(v)
             push.put(1)
             pop.put(0)
             sim.clk(1)
             stack.append(v)
 
-        for _ in range(3):                            # salen en orden inverso: 3, 2, 1
+        for _ in range(3):
             push.put(0)
             pop.put(1)
             sim.clk(1)

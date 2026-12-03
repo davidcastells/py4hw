@@ -1,7 +1,7 @@
 import py4hw
 import py4hw.debug
 import pytest
-from py4hw.cover import ToggleCoverage
+from py4hw.toggle_coverage import ToggleCoverage
 
 
 class Test_Div:
@@ -71,6 +71,13 @@ class Test_Div:
             sys.getSimulator().clk(1)
 
             assert(r.get() == (va//vb))
+
+    def test_div_by_zero(self):
+        sys, a, b, r, rs = self.circuit
+        a.put(7)
+        b.put(0)
+        sys.getSimulator().clk(1)
+        assert(r.get() < (1 << 32))
 
 
 if __name__ == '__main__':

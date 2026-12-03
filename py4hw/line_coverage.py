@@ -1,7 +1,7 @@
 import os
 import sys
 
-from .cover import asciiProgressBar
+from .toggle_coverage import asciiProgressBar, ToggleCoverage
 
 
 def all_components(circuit):
@@ -13,11 +13,11 @@ def all_components(circuit):
 
 class LineCoverage:
     def __init__(self, circuit):
-        # executed: por cada funcion medida, el conjunto de lineas que se han ejecutado
         self.executed = {}
-        # total: por cada funcion medida, todas sus lineas de codigo
         self.total = {}
         for component in all_components(circuit):
+            if isinstance(component, ToggleCoverage):
+                continue
             for name in ['propagate', 'clock', 'run']:
                 function = getattr(type(component), name, None)
                 if function is not None:
@@ -30,7 +30,7 @@ class LineCoverage:
         for start, end, line in code.co_lines():
             if line is not None:
                 lines.add(line)
-        lines.discard(code.co_firstlineno)    # la linea del 'def' no cuenta
+        lines.discard(code.co_firstlineno)
         return lines
 
     def start(self):

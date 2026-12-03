@@ -6,7 +6,7 @@ Created on Tue Feb  1 13:46:38 2022
 """
 import py4hw
 import pytest
-from py4hw.cover import ToggleCoverage
+from py4hw.toggle_coverage import ToggleCoverage
 
 # Note: The test battery relies on Python's behavior where a negative number
 # masked with (1<<w)-1 correctly yields the two's complement representation

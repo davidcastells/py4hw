@@ -8,7 +8,7 @@ Created on Sat Oct 31 11:52:40 2020
 import py4hw
 import py4hw.debug
 import pytest
-from py4hw.cover import ToggleCoverage
+from py4hw.toggle_coverage import ToggleCoverage
 
 
 class Test_Minterm:

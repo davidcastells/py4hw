@@ -1,7 +1,7 @@
 import pytest
 
-from py4hw.cover import asciiProgressBar
-from py4hw.linecover import LineCoverage
+from py4hw.toggle_coverage import asciiProgressBar
+from py4hw.line_coverage import LineCoverage
 
 def pytest_addoption(parser):
     parser.addoption(
@@ -51,11 +51,11 @@ def pytest_terminal_summary(terminalreporter):
     details = []
     for name, cov in sorted(coverages.items()):
         covered, total = cov.covered_and_total()
-        table.append('| {} | {:.1f}% | {} | {} |'.format(name, 100 * covered / total, covered, total))
+        if total > 0:
+            table.append('| {} | {:.1f}% | {} | {} |'.format(name, 100 * covered / total, covered, total))
         details.append('### {}\n```\n{}\n```'.format(name, cov.report()))
     text = '# Cobertura de toggle\n\n' + '\n'.join(table) + '\n\n' + '\n\n'.join(details) + '\n'
 
-    # Cobertura de linea: una fila por clase (si tiene lineas que medir)
     line_table = ['| Test | Cobertura linea | Lineas cubiertas | Lineas totales |',
                   '|---|---|---|---|']
     line_details = []
@@ -70,7 +70,9 @@ def pytest_terminal_summary(terminalreporter):
 
     terminalreporter.write_sep('=', 'Toggle coverage por clase')
     for name, cov in sorted(coverages.items()):
-        terminalreporter.write_line('{:<50} {}'.format(name, asciiProgressBar(*cov.covered_and_total())))
+        covered, total = cov.covered_and_total()
+        if total > 0:
+            terminalreporter.write_line('{:<50} {}'.format(name, asciiProgressBar(covered, total)))
     terminalreporter.write_sep('=', 'Line coverage por clase')
     for cls in test_classes:
         if hasattr(cls, 'line'):

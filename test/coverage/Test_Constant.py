@@ -9,7 +9,7 @@ Created on Fri Mar 10 15:29:57 2023
 import py4hw
 import py4hw.debug
 import pytest
-from py4hw.cover import ToggleCoverage
+from py4hw.toggle_coverage import ToggleCoverage
 
 
 class Test_Abs:

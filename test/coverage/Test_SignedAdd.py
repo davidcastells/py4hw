@@ -2,7 +2,7 @@
 import py4hw
 import py4hw.debug
 import pytest
-from py4hw.cover import ToggleCoverage
+from py4hw.toggle_coverage import ToggleCoverage
 
 
 class Test_SignedAdd:
@@ -24,6 +24,17 @@ class Test_SignedAdd:
         b.put(-10)
         sys.getSimulator().clk(1);
         assert (r1.get() == 10)
+
+        import random
+        rng = random.Random(1)
+        sys, a, b, r = self.circuit
+        for _ in range(200):
+            va = rng.getrandbits(32)
+            vb = rng.getrandbits(32)
+            a.put(va)
+            b.put(vb)
+            sys.getSimulator().clk(1)
+            assert(r.get() == (va + vb) & 0xFFFFFFFF)
 
     def test_2(self):
         sys, a, b, r1 = self.circuit

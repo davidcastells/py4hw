@@ -8,7 +8,7 @@ import py4hw
 import py4hw.debug
 
 import pytest
-from py4hw.cover import ToggleCoverage
+from py4hw.toggle_coverage import ToggleCoverage
 
 
 class Test_And:
@@ -66,6 +66,21 @@ class Test_And:
         assert (r1.get() == 10)
         assert (r2.get() == 5)
         assert (r3.get() == 0)
+
+        import random
+        rng = random.Random(1)
+        for _ in range(200):
+            va = rng.getrandbits(32)
+            vb = rng.getrandbits(32)
+            vc = rng.getrandbits(32)
+            a.put(va)
+            b.put(vb)
+            c.put(vc)
+            sys.getSimulator().clk(1)
+            assert(r1.get() == va & vb)
+            assert(r2.get() == va & vc)
+            assert(r3.get() == vb & vc)
+            assert(r.get() == va & vb & vc)
 
     def test_And_integrity(self):
         sys = py4hw.HWSystem()

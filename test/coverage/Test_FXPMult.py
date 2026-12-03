@@ -9,7 +9,7 @@ import py4hw
 import pytest
 from py4hw.helper import *
 import random
-from py4hw.cover import ToggleCoverage
+from py4hw.toggle_coverage import ToggleCoverage
 
 
 class Test_FXPMult:

@@ -8,7 +8,7 @@ Created on Tue Jun  7 08:55:35 2022
 import py4hw
 import py4hw.debug
 import pytest
-from py4hw.cover import ToggleCoverage
+from py4hw.toggle_coverage import ToggleCoverage
 
 
 class Test_Counter:

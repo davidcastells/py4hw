@@ -8,7 +8,7 @@ Created on Wed Feb  2 09:40:27 2022
 import py4hw
 import py4hw.debug
 import pytest
-from py4hw.cover import ToggleCoverage
+from py4hw.toggle_coverage import ToggleCoverage
 
 
 class Test_Concatenate:
@@ -17,7 +17,6 @@ class Test_Concatenate:
     def setup_class(cls):
         sys = py4hw.HWSystem()
 
-        # 8 + 8 -> 16
         a8 = sys.wire("a8", 8)
         b8 = sys.wire("b8", 8)
         c8 = sys.wire("c8", 8)
@@ -26,13 +25,11 @@ class Test_Concatenate:
         py4hw.ConcatenateMSBF(sys, "concat16_msb", [a8, b8], r16_msb)
         py4hw.ConcatenateLSBF(sys, "concat16_lsb", [a8, b8], r16_lsb)
 
-        # 8 + 8 + 8 -> 24
         r24_msb = sys.wire("r24_msb", 24)
         r24_lsb = sys.wire("r24_lsb", 24)
         py4hw.ConcatenateMSBF(sys, "concat24_msb", [a8, b8, c8], r24_msb)
         py4hw.ConcatenateLSBF(sys, "concat24_lsb", [a8, b8, c8], r24_lsb)
 
-        # 1 + 8 + 23 -> 32
         a1 = sys.wire("a1", 1)
         b8_ = sys.wire("b8_", 8)
         c23 = sys.wire("c23", 23)
@@ -41,7 +38,6 @@ class Test_Concatenate:
         py4hw.ConcatenateMSBF(sys, "concat32_msb", [a1, b8_, c23], r32_msb)
         py4hw.ConcatenateLSBF(sys, "concat32_lsb", [a1, b8_, c23], r32_lsb)
 
-        # 5 + 7 + 11 -> 32
         a5 = sys.wire("a5", 5)
         b7 = sys.wire("b7", 7)
         c11 = sys.wire("c11", 11)
@@ -61,6 +57,31 @@ class Test_Concatenate:
 
         sys.getSimulator().clk(1);
         assert (r16_msb.get() == 0x5F37)
+
+        import random
+        rng = random.Random(1)
+        sys, a8, b8, c8, r16_msb, r16_lsb, r24_msb, r24_lsb, a1, b8_, c23, r32_msb, r32_lsb, a5, b7, c11, r32 = self.circuit
+        for _ in range(200):
+            va8, vb8, vc8 = rng.getrandbits(8), rng.getrandbits(8), rng.getrandbits(8)
+            va1, vb8_, vc23 = rng.getrandbits(1), rng.getrandbits(8), rng.getrandbits(23)
+            va5, vb7, vc11 = rng.getrandbits(5), rng.getrandbits(7), rng.getrandbits(11)
+            a8.put(va8)
+            b8.put(vb8)
+            c8.put(vc8)
+            a1.put(va1)
+            b8_.put(vb8_)
+            c23.put(vc23)
+            a5.put(va5)
+            b7.put(vb7)
+            c11.put(vc11)
+            sys.getSimulator().clk(1)
+            assert(r16_msb.get() == (va8 << 8) | vb8)
+            assert(r16_lsb.get() == (vb8 << 8) | va8)
+            assert(r24_msb.get() == (va8 << 16) | (vb8 << 8) | vc8)
+            assert(r24_lsb.get() == (vc8 << 16) | (vb8 << 8) | va8)
+            assert(r32_msb.get() == (va1 << 31) | (vb8_ << 23) | vc23)
+            assert(r32_lsb.get() == (vc23 << 9) | (vb8_ << 1) | va1)
+            assert(r32.get() == (va5 << 18) | (vb7 << 11) | vc11)
 
     def test_concat_lsbf_1(self):
         sys, a8, b8, c8, r16_msb, r16_lsb = self.circuit[:6]

@@ -7,7 +7,7 @@ Created on Wed Jan 19 18:28:12 2022
 
 import py4hw
 import pytest
-from py4hw.cover import ToggleCoverage
+from py4hw.toggle_coverage import ToggleCoverage
 
 
 class TestAnyEqual:

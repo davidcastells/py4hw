@@ -2,7 +2,7 @@ import py4hw
 import py4hw.debug
 import pytest
 from py4hw.helper import *
-from py4hw.cover import ToggleCoverage
+from py4hw.toggle_coverage import ToggleCoverage
 
 
 class Test_SignedDiv:
@@ -95,6 +95,13 @@ class Test_SignedDiv:
 
         rtl = py4hw.VerilogGenerator(dut)
         print(rtl.getVerilogForHierarchy(dut))
+
+    def test_div_by_zero(self):
+        sys, a, b, r = self.circuit
+        a.put(7)
+        b.put(0)
+        sys.getSimulator().clk(1)
+        assert(r.get() < (1 << 32))
 
 if __name__ == '__main__':
     pytest.main(args=['-s', 'Test_SignedDiv.py'])

@@ -9,7 +9,7 @@ import pytest
 from py4hw.helper import *
 import random
 import math
-from py4hw.cover import ToggleCoverage
+from py4hw.toggle_coverage import ToggleCoverage
 
 
 class Test_Rotate:
@@ -60,6 +60,16 @@ class Test_Rotate:
 
             assert(l.get() == exp_l)
             assert(r.get() == exp_r)
+
+        rng = random.Random(1)
+        for _ in range(200):
+            va = rng.getrandbits(32)
+            vb = rng.getrandbits(5)
+            a.put(va)
+            b.put(vb)
+            sys.getSimulator().clk(1)
+            assert(l.get() == ((va << vb) | (va >> (32 - vb))) & 0xFFFFFFFF)
+            assert(r.get() == ((va >> vb) | (va << (32 - vb))) & 0xFFFFFFFF)
 
 
 if __name__ == '__main__':

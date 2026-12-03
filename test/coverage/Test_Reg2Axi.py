@@ -10,7 +10,7 @@ import pytest
 import py4hw
 from py4hw.logic.bus.axi import AXI4StreamInterface
 from py4hw.emulation.vitiswrapping import Reg2Axi
-from py4hw.cover import ToggleCoverage
+from py4hw.toggle_coverage import ToggleCoverage
 
 
 def restart(circuit):
@@ -405,7 +405,6 @@ class Test_Reg2Axi:
         ap_reset.put(0)
         sys.getSimulator().clk(1)
 
-        # No load_outs: el registro conserva el valor que ya tenia (circuito compartido)
         tdata_before = stream.tdata.get()
         ap_start.put(1)
         stream.tready.put(1)

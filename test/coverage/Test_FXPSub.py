@@ -9,7 +9,7 @@ import py4hw
 import pytest
 from py4hw.helper import *
 import random
-from py4hw.cover import ToggleCoverage
+from py4hw.toggle_coverage import ToggleCoverage
 
 
 class Test_FXPAdder:
@@ -39,6 +39,16 @@ class Test_FXPAdder:
         sys.getSimulator().clk(1)
 
         assert (rw.get() == rv.v)
+
+        import random
+        rng = random.Random(1)
+        for _ in range(200):
+            va = rng.getrandbits(33)
+            vb = rng.getrandbits(33)
+            aw.put(va)
+            bw.put(vb)
+            sys.getSimulator().clk(1)
+            assert(rw.get() == (va - vb) & ((1 << 33) - 1))
 
 
 if __name__ == '__main__':
