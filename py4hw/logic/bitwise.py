@@ -1412,7 +1412,7 @@ class RangesLSBF(Logic):
             if (w == 1):
                 Bit(self, rname, a, tw, r[i])
             else:
-                Range(self, rname, a, tw + w , tw, r[i])
+                Range(self, rname, a, tw + w -1 , tw, r[i])
             tw += w
             
         if (tw != a.getWidth()):

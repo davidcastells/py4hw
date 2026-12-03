@@ -168,6 +168,8 @@ class DE0(py4hw.HWSystem):
 
         print('Download bitstream')
         backend.run()
+        
+    
 
     def getInputKey(self):
         key = self.wire('BUTTON', 3)
@@ -175,6 +177,12 @@ class DE0(py4hw.HWSystem):
         keyn = self.wire('BUTTONn', 3)
         py4hw.Not(self, 'BUTTONn', key, keyn)
         return keyn
+    
+    def getSwitch(self):
+        switch = self.wire('SW', 10)
+        self.addIn('SW', switch)
+        
+        return switch
         
     def getOutputHex(self, i):
         assert(i >= 0 and i <= 5)
@@ -209,8 +217,6 @@ class DE0(py4hw.HWSystem):
         
         for i in range(32):
             cycloneiii_io_buf(self, f'{name}_{i}', wins[i], wouts[i], woes[i], wbidirs[i])
-        
-        
         
         #py4hw.BitsLSBF(self, 'wins', win, wins)
         #py4hw.ConcatenateLSBF(self, 'wouts', wouts, wout)
@@ -1121,7 +1127,69 @@ set_instance_assignment -name PARTITION_HIERARCHY root_partition -to | -section_
         return qsf
     
     def getPinAssignments(self):
-        pins = {'GPIO[35]':'PIN_AA2',}
+        pins = {'GPIO[35]':'PIN_AA2', 'ADC_CLK_10':'PIN_N5', 'MAX10_CLK1_50':'PIN_P11', 
+                'MAX10_CLK2_50':'PIN_N14', 'DRAM_ADDR[0]':'PIN_U17', 'DRAM_ADDR[1]':'PIN_W19', 
+                'DRAM_ADDR[2]':'PIN_V18', 'DRAM_ADDR[3]':'PIN_U18', 'DRAM_ADDR[4]':'PIN_U19', 
+                'DRAM_ADDR[5]':'PIN_T18', 'DRAM_ADDR[6]':'PIN_T19', 'DRAM_ADDR[7]':'PIN_R18', 
+                'DRAM_ADDR[8]':'PIN_P18', 'DRAM_ADDR[9]':'PIN_P19', 'DRAM_ADDR[10]':'PIN_T20', 
+                'DRAM_ADDR[11]':'PIN_P20', 'DRAM_ADDR[12]':'PIN_R20', 'DRAM_BA[0]':'PIN_T21', 
+                'DRAM_BA[1]':'PIN_T22', 'DRAM_CAS_N':'PIN_U21', 'DRAM_CKE':'PIN_N22', 
+                'DRAM_CLK':'PIN_L14', 'DRAM_CS_N':'PIN_U20', 'DRAM_DQ[0]':'PIN_Y21',  
+                'DRAM_DQ[1]':'PIN_Y20', 'DRAM_DQ[2]':'PIN_AA22',  'DRAM_DQ[3]':'PIN_AA21', 
+                'DRAM_DQ[4]':'PIN_Y22', 'DRAM_DQ[5]':'PIN_W22', 'DRAM_DQ[6]':'PIN_W20', 
+                'DRAM_DQ[7]':'PIN_V21', 'DRAM_DQ[8]':'PIN_P21', 'DRAM_DQ[9]':'PIN_J22', 
+                'DRAM_DQ[10]':'PIN_H21', 'DRAM_DQ[11]':'PIN_H22', 'DRAM_DQ[12]':'PIN_G22', 
+                'DRAM_DQ[13]':'PIN_G20', 'DRAM_DQ[14]':'PIN_G19', 'DRAM_DQ[15]':'PIN_F22', 
+                'DRAM_LDQM':'PIN_V22', 'DRAM_RAS_N':'PIN_U22', 'DRAM_UDQM':'PIN_J21', 
+                'DRAM_WE_N':'PIN_V20', 'HEX0[0]':'PIN_C14', 'HEX0[1]':'PIN_E15', 
+                'HEX0[2]':'PIN_C15', 'HEX0[3]':'PIN_C16', 'HEX0[4]':'PIN_E16', 
+                'HEX0[5]':'PIN_D17', 'HEX0[6]':'PIN_C17', 'HEX0[7]':'PIN_D15', 
+                'HEX1[0]':'PIN_C18', 'HEX1[1]':'PIN_D18', 'HEX1[2]':'PIN_E18', 
+                'HEX1[3]':'PIN_B16', 'HEX1[4]':'PIN_A17', 'HEX1[5]':'PIN_A18', 
+                'HEX1[6]':'PIN_B17', 'HEX1[7]':'PIN_A16', 'HEX2[0]':'PIN_B20', 
+                'HEX2[1]':'PIN_A20', 'HEX2[2]':'PIN_B19', 'HEX2[3]':'PIN_A21', 
+                'HEX2[4]':'PIN_B21', 'HEX2[5]':'PIN_C22', 'HEX2[6]':'PIN_B22', 
+                'HEX2[7]':'PIN_A19', 'HEX3[0]':'PIN_F21', 'HEX3[1]':'PIN_E22', 
+                'HEX3[2]':'PIN_E21', 'HEX3[3]':'PIN_C19', 'HEX3[4]':'PIN_C20', 
+                'HEX3[5]':'PIN_D19', 'HEX3[6]':'PIN_E17', 'HEX3[7]':'PIN_D22', 
+                'HEX4[0]':'PIN_F18', 'HEX4[1]':'PIN_E20', 'HEX4[2]':'PIN_E19', 
+                'HEX4[3]':'PIN_J18', 'HEX4[4]':'PIN_H19', 'HEX4[5]':'PIN_F19', 
+                'HEX4[6]':'PIN_F20', 'HEX4[7]':'PIN_F17', 'HEX5[0]':'PIN_J20', 
+                'HEX5[1]':'PIN_K20', 'HEX5[2]':'PIN_L18', 'HEX5[3]':'PIN_N18', 
+                'HEX5[4]':'PIN_M20', 'HEX5[5]':'PIN_N19', 'HEX5[6]':'PIN_N20', 
+                'HEX5[7]':'PIN_L19', 'KEY[0]':'PIN_B8', 'KEY[1]':'PIN_A7', 
+                'LEDR[0]':'PIN_A8', 'LEDR[1]':'PIN_A9', 'LEDR[2]':'PIN_A10', 
+                'LEDR[3]':'PIN_B10', 'LEDR[4]':'PIN_D13', 'LEDR[5]':'PIN_C13', 
+                'LEDR[6]':'PIN_E14', 'LEDR[7]':'PIN_D14', 'LEDR[8]':'PIN_A11', 
+                'LEDR[9]':'PIN_B11', 'SW[0]':'PIN_C10', 'SW[1]':'PIN_C11', 
+                'SW[2]':'PIN_D12', 'SW[3]':'PIN_C12', 'SW[4]':'PIN_A12', 
+                'SW[5]':'PIN_B12', 'SW[6]':'PIN_A13', 'SW[7]':'PIN_A14', 
+                'SW[8]':'PIN_B14', 'SW[9]':'PIN_F15', 'VGA_B[0]':'PIN_P1', 
+                'VGA_B[1]':'PIN_T1', 'VGA_B[2]':'PIN_P4', 'VGA_B[3]':'PIN_N2', 
+                'VGA_G[0]':'PIN_W1', 'VGA_G[1]':'PIN_T2', 'VGA_G[2]':'PIN_R2', 
+                'VGA_G[3]':'PIN_R1', 'VGA_HS':'PIN_N3', 'VGA_R[0]':'PIN_AA1', 
+                'VGA_R[1]':'PIN_V1', 'VGA_R[2]':'PIN_Y2', 'VGA_R[3]':'PIN_Y1', 
+                'VGA_VS':'PIN_N1', 'GSENSOR_CS_N':'PIN_AB16', 'GSENSOR_INT[1]':'PIN_Y14', 
+                'GSENSOR_INT[2]':'PIN_Y13', 'GSENSOR_SCLK':'PIN_AB15', 'GSENSOR_SDI':'PIN_V11', 
+                'GSENSOR_SDO':'PIN_V12', 'ARDUINO_IO[0]':'PIN_AB5', 'ARDUINO_IO[1]':'PIN_AB6', 
+                'ARDUINO_IO[2]':'PIN_AB7', 'ARDUINO_IO[3]':'PIN_AB8', 'ARDUINO_IO[4]':'PIN_AB9', 
+                'ARDUINO_IO[5]':'PIN_Y10', 'ARDUINO_IO[6]':'PIN_AA11', 'ARDUINO_IO[7]':'PIN_AA12', 
+                'ARDUINO_IO[8]':'PIN_AB17', 'ARDUINO_IO[9]':'PIN_AA17', 'ARDUINO_IO[10]':'PIN_AB19', 
+                'ARDUINO_IO[11]':'PIN_AA19', 'ARDUINO_IO[12]':'PIN_Y19', 'ARDUINO_IO[13]':'PIN_AB20', 
+                'ARDUINO_IO[14]':'PIN_AB21', 'ARDUINO_IO[15]':'PIN_AA20', 'ARDUINO_RESET_N':'PIN_F16', 
+                'GPIO[0]':'PIN_V10', 'GPIO[1]':'PIN_W10', 'GPIO[2]':'PIN_V9', 
+                'GPIO[3]':'PIN_W9', 'GPIO[4]':'PIN_V8', 'GPIO[5]':'PIN_W8', 
+                'GPIO[6]':'PIN_V7', 'GPIO[7]':'PIN_W7', 'GPIO[8]':'PIN_W6', 
+                'GPIO[9]':'PIN_V5', 'GPIO[10]':'PIN_W5', 'GPIO[11]':'PIN_AA15', 
+                'GPIO[12]':'PIN_AA14', 'GPIO[13]':'PIN_W13', 'GPIO[14]':'PIN_W12', 
+                'GPIO[15]':'PIN_AB13', 'GPIO[16]':'PIN_AB12', 'GPIO[17]':'PIN_Y11', 
+                'GPIO[18]':'PIN_AB11', 'GPIO[19]':'PIN_W11', 'GPIO[20]':'PIN_AB10', 
+                'GPIO[21]':'PIN_AA10', 'GPIO[22]':'PIN_AA9', 'GPIO[23]':'PIN_Y8', 
+                'GPIO[24]':'PIN_AA8', 'GPIO[25]':'PIN_Y7', 'GPIO[26]':'PIN_AA7', 
+                'GPIO[27]':'PIN_Y6', 'GPIO[28]':'PIN_AA6', 'GPIO[29]':'PIN_Y5', 
+                'GPIO[30]':'PIN_AA5', 'GPIO[31]':'PIN_Y4', 'GPIO[32]':'PIN_AB3', 
+                'GPIO[33]':'PIN_Y3', 'GPIO[34]':'PIN_AB2', 'GPIO[35]': 'PIN_AA2'}
+        
         return pins
     
     def build(self, projectDir, createdStructures=[], delete_existing=False):

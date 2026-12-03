@@ -558,6 +558,9 @@ class VerilogGenerator:
             if (self.isInlinable(child)):
                 #print('inlining {}'.format(child.name))
                 pass
+            elif (self.isNotSynthesizable(child)):
+                # skip non synthesizable circuits
+                pass
             else:
                 # skip inlinable modules from verilog generation
                 part = self._getVerilogForHierarchy(child, noInstanceNumberInTopEntity=False)
@@ -738,6 +741,13 @@ class VerilogGenerator:
     
 
     
+    def isNotSynthesizable(self, obj:Logic):
+        if not(has_method(obj, 'isSynthesizable')):
+            # If the circuit does not have this method it is assumed to be
+            # synthesizable
+            return False
+        
+        return not(obj.isSynthesizable())
         
     def isInlinable(self, obj:Logic):
         # if (not(obj.isPrimitive())):
@@ -802,6 +812,8 @@ class VerilogGenerator:
                 #print('>>', self.inlinePrimitive(child))
 
                 str += self.inlinePrimitive(child)
+            elif (self.isNotSynthesizable(child)): 
+                str += f'// {getVerilogModuleName(child)} {getInstanceName(child)} circuit is not synthesizable\n'
             else:
                 str += self.instantiateStructural(child)
 
