@@ -1142,7 +1142,7 @@ class SelectDefault(Logic):
 
 
 class Decoder(Logic):
-    def __init__(self, parent: Logic, name: str, a: Wire, b):
+    def __init__(self, parent: Logic, name: str, a: Wire, b:list):
         """
         Implements a decoder that converts a binary input to a one-hot encoded output.
 

@@ -93,6 +93,19 @@ class DE0(py4hw.HWSystem):
         rtl = py4hw.VerilogGenerator(self)
         
         rtl_code = rtl.getVerilogForHierarchy(noInstanceNumberInTopEntity=True, createdStructures=createdStructures)
+        
+        for extra_file in rtl.getExtraFiles():
+            if (len(extra_file) == 1):
+                # this is a file path, copy it to the destination folder
+                raise Exception('copy not implemented yet')
+            else:
+                dst_file, dst_payload = extra_file
+                
+                dst_file = os.path.join(projectDir, dst_file)
+                
+                with open(dst_file, 'w') as file:
+                    file.write(dst_payload)
+            
         qsf_code = self.getQsf()
         top_name = self.name
         
