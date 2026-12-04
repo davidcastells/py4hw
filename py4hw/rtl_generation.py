@@ -523,9 +523,13 @@ class VerilogGenerator:
         self.providingBody[GatedClock] = BodyGatedClock
         
         
-        
+        self.extraFiles = []            # list of additional files required for synthesis
         self.created_structures = []
         
+        
+    def getExtraFiles(self):
+        return self.extraFiles
+    
     def getVerilogForHierarchy(self, obj=None, noInstanceNumberInTopEntity=True, 
                                forceName=None, createdStructures=None):
         """
@@ -546,9 +550,25 @@ class VerilogGenerator:
         
         return self._getVerilogForHierarchy(obj, noInstanceNumberInTopEntity, forceName)
     
+    
     def _getVerilogForHierarchy(self, obj=None, noInstanceNumberInTopEntity=True, forceName=None):
-        
-        
+        '''
+        Internal method to generate the verilog for a circuit and its descendants.
+
+        Parameters
+        ----------
+        obj : TYPE, optional
+            DESCRIPTION. The default is None.
+        noInstanceNumberInTopEntity : TYPE, optional
+            DESCRIPTION. The default is True.
+        forceName : TYPE, optional
+            DESCRIPTION. The default is None.
+
+        Returns
+        -------
+        TYPE
+            DESCRIPTION.
+        '''
         if (obj is None):
             obj = self.obj
         
@@ -613,6 +633,9 @@ class VerilogGenerator:
             # print(f'structure {structure_name} already created in {self.created_structures}')
             return ''
         
+        if (has_method(obj, 'getExtraFiles')):
+            self.extraFiles.extend(obj.getExtraFiles())
+            
         str += self.createModuleHeader(obj, structure_name)
         
         localWires = collectLocalWires(obj)
