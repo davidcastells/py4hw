@@ -199,6 +199,9 @@ class alt_sync_ram(py4hw.Logic):
             else:
                 raise ValueError('init_file must be .mif, .hex, or .ihx')
 
+    def getExtraFiles(self):
+        return self.init_file
+
     # def structureName(self):
     #     # one Verilog module per distinct configuration
     #     tag = 'dp' if self.dual else 'sp'
