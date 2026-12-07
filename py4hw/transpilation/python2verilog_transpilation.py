@@ -88,6 +88,54 @@ class TracedTransformer(ast.NodeTransformer):
             result._py_src = src
             result._py_line = getattr(node, '_py_line', None)
         return result
+
+class ResolveExternalConstants(TracedTransformer):
+    """
+    Resolves constructor assignments of constants defined in other modules:
+
+        self.OPCODE_DEY = id.OPCODE_DEY       (id = an imported module)
+
+    The AST is only used to detect the pattern. The value is taken from the
+    runtime object (the constructor has already run), and the assignment is
+    rewritten as `self.NAME = NAME`, which ExtractInitializers already
+    handles as an inlined constant (like `self.n = n`).
+    """
+    def __init__(self, obj):
+        super().__init__()
+        self.obj = obj
+
+    @staticmethod
+    def rootName(node):
+        # id.OPCODE_DEY -> 'id' ; a.b.c -> 'a'
+        while isinstance(node, ast.Attribute):
+            node = node.value
+        return node.id if isinstance(node, ast.Name) else None
+
+    def visit_Assign(self, node):
+        if not (len(node.targets) == 1
+                and isSelfAttribute(node.targets[0])
+                and isinstance(node.value, ast.Attribute)):
+            return node
+
+        root = self.rootName(node.value)
+        if root is None or root == 'self':
+            return node      # self.a = self.b: not an external reference
+
+        vname = node.targets[0].attr
+        if not hasattr(self.obj, vname):
+            raise TranspilationException(
+                f'Cannot resolve external constant "{ast.unparse(node.value)}": '
+                f'the object has no attribute "{vname}"')
+
+        value = getattr(self.obj, vname)
+        if not isinstance(value, (int, bool)):
+            raise TranspilationException(
+                f'External reference "{ast.unparse(node.value)}" must be an '
+                f'integer, found {type(value).__name__}')
+
+        new = ast.Assign(targets=node.targets,
+                         value=ast.Name(id=vname, ctx=ast.Load()))
+        return ast.copy_location(new, node)
     
 def createVerilogBody(node, slist=''):
     # the Module node contains a body, that contains a list, containting
@@ -154,6 +202,8 @@ class Python2VerilogTranspiler:
         init = initExtracter.visit(node)
         
         module = self.getMethodAST('propagate')
+        module = RemoveDoNotSynthesize(self.obj).process(module)
+        module = ResolveDictionaryPorts(self.obj).visit(module)
         node = createVerilogBody(module.body, '*')
         
         #initExtracter = ExtractInitializers(self.obj)
@@ -210,6 +260,7 @@ class Python2VerilogTranspiler:
         
         module = self.getMethodAST('__init__')
         assert(isinstance(module, ast.FunctionDef))
+        module = ResolveExternalConstants(self.obj).visit(module)
         node = createVerilogBody(module.body)
         
         initExtracter = ExtractInitializers(self.obj)
@@ -232,7 +283,8 @@ class Python2VerilogTranspiler:
             init.init.body.extend(node.process.body)
         
         module = self.getMethodAST('clock')
-        
+        module = RemoveDoNotSynthesize(self.obj).process(module)
+        module = ResolveDictionaryPorts(self.obj).visit(module)
         clkname = getObjectClockDriver(self.obj).name
 
         node = createVerilogBody(module.body, 'posedge {}'.format(clkname))
@@ -590,6 +642,68 @@ class ReplaceWidthCalls(TracedTransformer):
 
         return node
     
+class RemoveDoNotSynthesize(TracedTransformer):
+    """
+    Removes simulation-only code marked with @do_not_synthesize:
+
+      * nested definitions inside clock()/propagate():
+            @py4hw.do_not_synthesize
+            def debug_retire(): ...
+        and the statements that call them:  debug_retire()
+      * methods of the object:  self.dump()  (decorated in the class)
+
+    Names are collected first, so the order of definition and call
+    does not matter.
+    """
+    def __init__(self, obj):
+        super().__init__()
+        self.obj = obj
+        self.skipped = set()
+
+    @staticmethod
+    def isMarker(dec):
+        if isinstance(dec, ast.Call):          # @do_not_synthesize()
+            dec = dec.func
+        if isinstance(dec, ast.Name):
+            return dec.id == 'do_not_synthesize'
+        if isinstance(dec, ast.Attribute):     # @py4hw.do_not_synthesize
+            return dec.attr == 'do_not_synthesize'
+        return False
+
+    def process(self, tree):
+        for n in ast.walk(tree):
+            if (isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))
+                    and any(self.isMarker(d) for d in n.decorator_list)):
+                self.skipped.add(n.name)
+        return self.visit(tree)
+
+    def isSkippedCall(self, call):
+        f = call.func
+        if isinstance(f, ast.Name):
+            return f.id in self.skipped
+        if isSelfAttribute(f):                  # self.method()
+            return getattr(getattr(self.obj, f.attr, None),
+                           '_do_not_synthesize', False)
+        return False
+
+    def visit_FunctionDef(self, node):
+        if any(self.isMarker(d) for d in node.decorator_list):
+            return None                         # remove the definition
+        return self.generic_visit(node)         # e.g. clock() itself
+
+    def visit_Expr(self, node):
+        if isinstance(node.value, ast.Call) and self.isSkippedCall(node.value):
+            return VerilogComment('do_not_synthesize: call removed')
+        return self.generic_visit(node)
+
+    def visit_Call(self, node):
+        # only reached when the call is not a statement on its own
+        if self.isSkippedCall(node):
+            raise TranspilationException(
+                f'"{ast.unparse(node)}" is marked @do_not_synthesize, '
+                f'so it can only be used as a statement, not inside an expression')
+        return self.generic_visit(node)
+    
 class RemovePrints(TracedTransformer):
         
     def visit_Call(self, node):
@@ -807,6 +921,55 @@ class ReplaceWiresAndVariables(TracedTransformer):
         return VerilogVariable(name, 'integer')
     
 
+class ResolveDictionaryPorts(TracedTransformer):
+    """
+    Resolves wires stored in dictionaries:
+
+        self.control['mem_read'].prepare(v)   ->   self.mem_read.prepare(v)
+        self.status['q_IR'].get()             ->   self.q_IR.get()
+
+    A subscript is rewritten when
+      * its base is self.<attr> and the runtime value of <attr> is a dict,
+      * the key is a constant string, and
+      * the object has a port with that name (created by addIn/addOut).
+    The attribute name is then equal to the port name, which is what
+    ReplaceWireCalls expects.
+    """
+    def __init__(self, obj):
+        super().__init__()
+        self.obj = obj
+        self.portNames = set(p.name for p in obj.inPorts) | \
+                         set(p.name for p in obj.outPorts)
+
+    def visit_Subscript(self, node):
+        node = self.generic_visit(node)
+
+        if not isSelfAttribute(node.value):
+            return node
+        container = getattr(self.obj, node.value.attr, None)
+        if not isinstance(container, dict):
+            return node
+
+        key_node = node.slice
+        if not (isinstance(key_node, ast.Constant) and isinstance(key_node.value, str)):
+            raise TranspilationException(
+                f'Cannot transpile "{ast.unparse(node)}": the key of a wire '
+                f'dictionary must be a constant string')
+
+        key = key_node.value
+        if key not in container:
+            raise TranspilationException(
+                f'"{key}" is not a key of self.{node.value.attr}')
+        if key not in self.portNames:
+            raise TranspilationException(
+                f'self.{node.value.attr}["{key}"] is not a port of '
+                f'{self.obj.getFullPath()}: create it with addIn/addOut '
+                f'using the key as the port name')
+
+        new = ast.Attribute(value=ast.Name(id='self', ctx=ast.Load()),
+                            attr=key, ctx=node.ctx)
+        return ast.copy_location(new, node)
+    
 class ReplaceConstant(TracedTransformer):
     def __init__(self):
         super().__init__()
@@ -888,9 +1051,20 @@ class ExtractInitializers(TracedTransformer):
     def visit_Num(self, node):
         return VerilogConstant(node.n)
 
+    
     def visit_VerilogBody(self, node):
         self.top = node
-        return ast.NodeTransformer.generic_visit(self, node)
+        node = ast.NodeTransformer.generic_visit(self, node)
+    
+        # Ports created in loops or helper calls (addIn/addOut inside a
+        # for, with dictionaries...) cannot be seen as simple assignments:
+        # take them from the runtime object.
+        for port in list(self.obj.inPorts) + list(self.obj.outPorts):
+            if port.name not in self.ports:
+                w = VerilogWire(port.name)
+                self.ports[port.name] = w
+                self.top.wires.wires.append(w)
+        return node
     
     def visit_Assign(self, node):
         from py4hw.rtl_generation import getAstName
@@ -958,13 +1132,14 @@ class ExtractInitializers(TracedTransformer):
         #     self.variables[vname] = VerilogVariableDeclaration(vname, 'integer')
         #     return None
         
-        elif (isinstance(node.value, ast.Name)):
-            #return VerilogConstant(getattr(self.obj, node.value.id))
-            vname = node.targets[0].attr
-            # print('Assign ', vname , '=', node.value)
-            self.arguments[vname] = VerilogConstant(getattr(self.obj, node.value.id))
-            return None
         
+        elif (isinstance(node.value, ast.Name)):
+            vname = node.targets[0].attr
+            value = getattr(self.obj, vname)
+            if isinstance(value, dict):
+                return None      # wire dictionary: resolved by ResolveDictionaryPorts
+            self.arguments[vname] = VerilogConstant(value)
+            return None
         else:
             raise Exception(f'Assign not handled: {ast.unparse(node)} type:', type(node.value) )
         
