@@ -1387,7 +1387,7 @@ class RangesLSBF(Logic):
         a : Wire
             DESCRIPTION.
         r : list
-            DESCRIPTION.
+            List of widths of the signals.
 
         Returns
         -------
