@@ -994,3 +994,9 @@ class VerilogComment(Logic):
     def __init__(self, parent, name: str, comment:str):
         super().__init__(parent, name)
         self.comment = comment
+
+def do_not_synthesize(fn):
+    """Marks a function or method as simulation-only. The transpiler removes
+    its definition (if nested) and every statement that invokes it."""
+    fn._do_not_synthesize = True
+    return fn
