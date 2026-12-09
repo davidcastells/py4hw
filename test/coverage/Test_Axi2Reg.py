@@ -10,7 +10,7 @@ import pytest
 import py4hw
 from py4hw.logic.bus.axi import AXI4StreamInterface
 from py4hw.emulation.vitiswrapping import Axi2Reg
-from py4hw.toggle_coverage import ToggleCoverage
+from toggle_coverage import ToggleCoverage
 
 
 def restart(circuit):

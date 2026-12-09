@@ -1,7 +1,7 @@
 import math
 
-from .base import Logic
-from .logic.bitwise import Constant
+from py4hw.base import Logic
+from py4hw.logic.bitwise import Constant
 
 
 def all_wires(circuit):

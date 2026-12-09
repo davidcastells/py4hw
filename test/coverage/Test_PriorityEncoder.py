@@ -2,7 +2,7 @@
 import py4hw
 import py4hw.debug
 import pytest
-from py4hw.toggle_coverage import ToggleCoverage
+from toggle_coverage import ToggleCoverage
 
 
 class Test_Add:
@@ -29,6 +29,15 @@ class Test_Add:
 
         #print('B=', b.get())
         assert(b.get() == 64)
+
+        import random
+        rng = random.Random(1)
+        for _ in range(200):
+            va = rng.getrandbits(rng.randrange(1, 33))
+            a.put(va)
+            sys.getSimulator().clk(1)
+            exp = (1 << (va.bit_length() - 1)) if va else 0
+            assert(b.get() == exp)
         # print()
         # print('CLK')
         

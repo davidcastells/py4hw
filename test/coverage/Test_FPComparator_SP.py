@@ -6,7 +6,7 @@ Created on Tue Feb  1 10:22:14 2022
 """
 import py4hw
 import pytest
-from py4hw.toggle_coverage import ToggleCoverage
+from toggle_coverage import ToggleCoverage
 
 
 class Test_FPComparator_SP:

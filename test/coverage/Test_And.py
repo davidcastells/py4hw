@@ -8,7 +8,7 @@ import py4hw
 import py4hw.debug
 
 import pytest
-from py4hw.toggle_coverage import ToggleCoverage
+from toggle_coverage import ToggleCoverage
 
 
 class Test_And:

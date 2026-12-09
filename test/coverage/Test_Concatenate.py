@@ -8,7 +8,7 @@ Created on Wed Feb  2 09:40:27 2022
 import py4hw
 import py4hw.debug
 import pytest
-from py4hw.toggle_coverage import ToggleCoverage
+from toggle_coverage import ToggleCoverage
 
 
 class Test_Concatenate:

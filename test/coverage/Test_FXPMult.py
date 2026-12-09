@@ -9,7 +9,7 @@ import py4hw
 import pytest
 from py4hw.helper import *
 import random
-from py4hw.toggle_coverage import ToggleCoverage
+from toggle_coverage import ToggleCoverage
 
 
 class Test_FXPMult:
@@ -39,6 +39,18 @@ class Test_FXPMult:
         sys.getSimulator().clk(1)
 
         assert (rw.get() == rv.v)
+
+        rng = random.Random(1)
+        for _ in range(200):
+            a = rng.randrange(-128 * 256, 128 * 256) / 256
+            b = rng.randrange(-128 * 256, 128 * 256) / 256
+            av = FixedPoint(1, 16, 16, a)
+            bv = FixedPoint(1, 16, 16, b)
+            rv = FixedPoint(1, 16, 16, a * b)
+            aw.put(av.v)
+            bw.put(bv.v)
+            sys.getSimulator().clk(1)
+            assert (rw.get() == rv.v)
 
 
 if __name__ == '__main__':

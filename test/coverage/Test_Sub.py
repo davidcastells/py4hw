@@ -6,7 +6,7 @@ Created on Tue Feb  1 13:46:38 2022
 """
 import py4hw
 import pytest
-from py4hw.toggle_coverage import ToggleCoverage
+from toggle_coverage import ToggleCoverage
 
 
 class Test_Sub:

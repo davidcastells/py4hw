@@ -7,7 +7,7 @@ Created on Sat Oct 31 11:19:05 2020
 import py4hw
 import py4hw.debug
 import pytest
-from py4hw.toggle_coverage import ToggleCoverage
+from toggle_coverage import ToggleCoverage
 
 
 class Test_Sign:

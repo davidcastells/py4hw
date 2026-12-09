@@ -1,7 +1,7 @@
 import py4hw
 import py4hw.debug
 import pytest
-from py4hw.toggle_coverage import ToggleCoverage
+from toggle_coverage import ToggleCoverage
 
 
 class Test_Equal:
@@ -45,6 +45,22 @@ class Test_Equal:
         sys.getSimulator().clk(1)
 
         assert (r_ne0.get() == 1)
+
+        import random
+        rng = random.Random(1)
+        for _ in range(200):
+            va = rng.getrandbits(3)
+            vb = rng.getrandbits(3)
+            vbit = rng.getrandbits(1)
+            a.put(va)
+            b.put(vb)
+            bit.put(vbit)
+            sys.getSimulator().clk(1)
+            assert(r_eq0.get() == int(va == 0))
+            assert(r_ne0.get() == int(va != 0))
+            assert(r_eq5.get() == int(va == 5))
+            assert(r_bit.get() == vbit)
+            assert(r_ab.get() == int(va == vb))
 
 
     def test_notEqual(self):

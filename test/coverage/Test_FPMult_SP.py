@@ -10,7 +10,7 @@ import pytest
 from py4hw.helper import BitManipulation
 import random
 import math
-from py4hw.toggle_coverage import ToggleCoverage
+from toggle_coverage import ToggleCoverage
 
 
 class Test_FPMult_SP:

@@ -1,7 +1,7 @@
 import pytest
 
-from py4hw.toggle_coverage import asciiProgressBar
-from py4hw.line_coverage import LineCoverage
+from toggle_coverage import asciiProgressBar
+from line_coverage import LineCoverage
 
 def pytest_addoption(parser):
     parser.addoption(

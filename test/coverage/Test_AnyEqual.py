@@ -7,7 +7,7 @@ Created on Wed Jan 19 18:28:12 2022
 
 import py4hw
 import pytest
-from py4hw.toggle_coverage import ToggleCoverage
+from toggle_coverage import ToggleCoverage
 
 
 class TestAnyEqual:
@@ -28,6 +28,15 @@ class TestAnyEqual:
         
         sys.getSimulator().clk(1)
         assert (r.get() == 1)
+
+        import random
+        rng = random.Random(1)
+        for _ in range(200):
+            vals = [rng.getrandbits(8) for _ in range(3)]
+            for w, v in zip(ins, vals):
+                w.put(v)
+            sys.getSimulator().clk(1)
+            assert(r.get() == int(len(set(vals)) < 3))
 
     def test_noneEqual(self):
         sys, ins, r = self.circuit

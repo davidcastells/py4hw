@@ -7,7 +7,7 @@ Created on Sun Aug 17 11:30:56 2025
 
 import py4hw
 import pytest
-from py4hw.toggle_coverage import ToggleCoverage
+from toggle_coverage import ToggleCoverage
 
 
 class Test_Stack:
@@ -40,6 +40,30 @@ class Test_Stack:
         pop.put(1)
         sim.clk(1)
         assert(dout.get() == 7)
+
+        import random
+        rng = random.Random(1)
+        sim = hw.getSimulator()
+        stack = []
+        for _ in range(200):
+            if len(stack) == 0 or (len(stack) < 3 and rng.random() < 0.5):
+                v = rng.getrandbits(8)
+                din.put(v)
+                push.put(1)
+                pop.put(0)
+                sim.clk(1)
+                stack.append(v)
+            else:
+                push.put(0)
+                pop.put(1)
+                sim.clk(1)
+                assert(dout.get() == stack.pop())
+        while stack:
+            push.put(0)
+            pop.put(1)
+            sim.clk(1)
+            assert(dout.get() == stack.pop())
+        pop.put(0)
 
     def test_lifo(self):
         hw, din, dout, push, pop = self.circuit

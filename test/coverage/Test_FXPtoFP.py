@@ -12,7 +12,7 @@ import random
 import math
 
 from py4hw.logic.arithmetic_fp import FixedPointtoFP_SP
-from py4hw.toggle_coverage import ToggleCoverage
+from toggle_coverage import ToggleCoverage
 
 
 class Test_FXPtoFP_SP:

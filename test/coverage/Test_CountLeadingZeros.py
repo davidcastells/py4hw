@@ -9,7 +9,7 @@ import py4hw
 import py4hw.debug
 from py4hw.helper import BitManipulation
 import pytest
-from py4hw.toggle_coverage import ToggleCoverage
+from toggle_coverage import ToggleCoverage
 
 
 class Test_CountLeadingZeros:
@@ -36,6 +36,15 @@ class Test_CountLeadingZeros:
         sys.getSimulator().clk(1);
         assert(r.get() == BitManipulation.countLeadingZeros(v, w))
         assert(z.get() == int(v == 0))
+
+        import random
+        rng = random.Random(1)
+        for _ in range(200):
+            va = rng.getrandbits(rng.randrange(0, 33))
+            a.put(va)
+            sys.getSimulator().clk(1)
+            assert(r.get() == BitManipulation.countLeadingZeros(va, 32))
+            assert(z.get() == int(va == 0))
 
     def test_32bit(self):
         sys, a, r, z = self.circuit

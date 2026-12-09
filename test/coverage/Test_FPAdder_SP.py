@@ -5,7 +5,7 @@ Extended tests for FPAdder_SP.
 import struct
 import py4hw
 import pytest
-from py4hw.toggle_coverage import ToggleCoverage
+from toggle_coverage import ToggleCoverage
 
 
 # ---------------------------------------------------------------------------

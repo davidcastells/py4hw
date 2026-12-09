@@ -1,7 +1,7 @@
 import os
 import sys
 
-from .toggle_coverage import asciiProgressBar, ToggleCoverage
+from toggle_coverage import asciiProgressBar, ToggleCoverage
 
 
 def all_components(circuit):
