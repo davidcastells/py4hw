@@ -21,6 +21,9 @@ class CounterBehavioural(py4hw.Logic):
         if (self.inc.get() == 1):
             self.q.prepare(self.q.get()+1)
             
+# @todo check what happens when input is save as a different name
+# self.imm_type = self.addOut('imm_typ', imm_typ)
+            
 class SelectType(py4hw.Logic):
     def __init__(self, parent, name, opcode, imm_typ):
         super().__init__(parent, name)
@@ -28,7 +31,7 @@ class SelectType(py4hw.Logic):
         assert(opcode.getWidth() == 7)
         
         self.opcode = self.addIn ('opcode',  opcode)
-        self.imm_type = self.addOut('imm_typ', imm_typ)
+        self.imm_type = self.addOut('imm_type', imm_typ)
 
     def propagate(self):
         a = (self.opcode.get() >> 4)  & ((1<<3)-1);
