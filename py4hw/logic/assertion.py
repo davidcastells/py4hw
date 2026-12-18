@@ -32,7 +32,8 @@ class AssertOneActive(Logic):
                 active.append(p)
                 
         if (diff_than_zero > 1):
-            active_msg = 'Many active wires: '
+            objname = self.getFullPath()
+            active_msg = f'Many active wires in {objname}: '
             link = ''
             for w in active:
                 active_msg += link + w.name
