@@ -64,6 +64,599 @@ def warn(msg, node=None):
         where = f' [python line {getattr(node, "lineno", "?")}: {safeUnparse(node)}]'
     print('WARNING: ' + msg + where)
 
+class _NotConstant(Exception):
+    """Raised internally when an expression is not a compile-time integer."""
+    pass
+
+class _Rename(ast.NodeTransformer):
+    """Renames local names (str) or substitutes parameters by expressions (ast)."""
+    def __init__(self, mapping):
+        self.mapping = mapping
+
+    def visit_Name(self, node):
+        m = self.mapping.get(node.id)
+        if m is None:
+            return node
+        if isinstance(m, str):
+            return ast.copy_location(ast.Name(id=m, ctx=node.ctx), node)
+        return ast.copy_location(copy.deepcopy(m), node)
+
+
+class _CallExpander(ast.NodeTransformer):
+    """Replaces helper calls inside an expression by their returned expression.
+    Statements that the helper needs are collected in self.pre (they must be
+    executed before the statement that contains the expression)."""
+    def __init__(self, owner):
+        self.owner = owner
+        self.pre = []
+        self.conditional = 0
+
+    def visit_IfExp(self, node):
+        node.test = self.visit(node.test)
+        self.conditional += 1
+        node.body = self.visit(node.body)
+        node.orelse = self.visit(node.orelse)
+        self.conditional -= 1
+        return node
+
+    def visit_BoolOp(self, node):
+        node.values[0] = self.visit(node.values[0])
+        self.conditional += 1
+        node.values[1:] = [self.visit(v) for v in node.values[1:]]
+        self.conditional -= 1
+        return node
+
+    def visit_Call(self, node):
+        node = self.generic_visit(node)          # expand calls in the arguments first
+        if not self.owner.isHelperCall(node):
+            return node
+        stmts, ret = self.owner.instantiate(node, want_value=True)
+        if ret is None:
+            raise TranspilationException(
+                f'Helper method "{node.func.attr}" is used as a value but does '
+                f'not end with a return statement')
+        if stmts and self.conditional:
+            raise TranspilationException(
+                f'Helper method "{node.func.attr}" has statements and is called '
+                f'in a conditional sub-expression (ternary / and / or): '
+                f'"{safeUnparse(node)}". Call it in its own statement instead.')
+        self.pre.extend(stmts)
+        return ret
+
+class InlineHelperMethods:
+    """
+    Inlines every call to a user-defined method of the object (self.helper(...))
+    in clock()/propagate(), recursively.
+
+    Supported helpers: positional/keyword/default parameters; a body made of
+    ordinary statements; at most one `return <expr>` and only as the LAST
+    statement. Not supported (clear error): *args/**kwargs, early returns,
+    recursion.
+
+      * statement call   self.helper(a)       -> helper body is spliced in
+      * value call       x = self.helper(a)   -> body hoisted before the
+                                                 statement, call replaced by the
+                                                 returned expression
+    Helper locals/parameters are renamed with a unique prefix.
+    Methods decorated with @do_not_synthesize and framework methods defined in
+    Logic (getParameterValue, ...) are left untouched.
+    """
+    MAX_DEPTH = 16
+    FRAMEWORK_CALLS = ('getParameterValue', 'getParameter')
+
+    def __init__(self, obj, getFunctionDef):
+        self.obj = obj
+        self.getFunctionDef = getFunctionDef
+        self.counter = 0
+        self.stack = []
+
+    # ---- recognition ------------------------------------------------------
+    def isHelperCall(self, call):
+        f = call.func
+        if not isSelfAttribute(f) or f.attr in self.FRAMEWORK_CALLS:
+            return False
+        name = f.attr
+        for cls in type(self.obj).__mro__:
+            if name in vars(cls):
+                owner, member = cls, vars(cls)[name]
+                break
+        else:
+            return False                              # instance attribute, not a method
+        if owner is Logic or issubclass(Logic, owner):
+            return False                              # framework method
+        if not inspect.isfunction(member):
+            return False
+        return not getattr(member, '_do_not_synthesize', False)
+
+    def hasHelperCall(self, node):
+        return any(isinstance(n, ast.Call) and self.isHelperCall(n)
+                   for n in ast.walk(node))
+
+    # ---- traversal ----------------------------------------------------------
+    def process(self, fd):
+        fd.body = self.block(fd.body)
+        return ast.fix_missing_locations(fd)
+
+    def block(self, stmts):
+        out = []
+        for s in stmts:
+            out.extend(self.stmt(s))
+        return out
+
+    def expr(self, node, pre):
+        ex = _CallExpander(self)
+        node = ex.visit(node)
+        pre.extend(ex.pre)
+        return node
+
+    def stmt(self, s):
+        # self.helper(...) as a statement: splice the body
+        if (isinstance(s, ast.Expr) and isinstance(s.value, ast.Call)
+                and self.isHelperCall(s.value)):
+            ex = _CallExpander(self)
+            call = ex.generic_visit(s.value)
+            stmts, _ = self.instantiate(call, want_value=False)
+            return ex.pre + stmts
+
+        pre = []
+        if isinstance(s, ast.Match):
+            s.subject = self.expr(s.subject, pre)
+            for c in s.cases:
+                if c.guard is not None and self.hasHelperCall(c.guard):
+                    raise TranspilationException(
+                        'Helper method calls are not supported in a case guard')
+                c.body = self.block(c.body)
+            return pre + [s]
+
+        compound = isinstance(s, (ast.For, ast.AsyncFor, ast.While,
+                                  ast.With, ast.AsyncWith, ast.Try))
+        for field, value in list(ast.iter_fields(s)):
+            if isinstance(value, ast.expr):
+                if compound:
+                    if self.hasHelperCall(value):
+                        raise TranspilationException(
+                            f'Helper method calls are not supported in the header '
+                            f'of "{type(s).__name__}": {safeUnparse(value)}')
+                else:
+                    setattr(s, field, self.expr(value, pre))
+            elif field in ('body', 'orelse', 'finalbody') and isinstance(value, list):
+                setattr(s, field, self.block(value))
+        return pre + [s]
+
+    # ---- one call -----------------------------------------------------------
+    def _bind(self, name, fd, call):
+        a = fd.args
+        if a.vararg or a.kwarg or a.kwonlyargs:
+            raise TranspilationException(
+                f'Helper method "{name}": *args, **kwargs and keyword-only '
+                f'parameters are not supported')
+        allp = [p.arg for p in a.posonlyargs + a.args]
+        if not allp or allp[0] != 'self':
+            raise TranspilationException(f'Helper method "{name}" must take self')
+        params = allp[1:]
+        defaults = dict(zip(allp[len(allp) - len(a.defaults):], a.defaults))
+
+        bound = {}
+        if len(call.args) > len(params):
+            raise TranspilationException(f'Too many arguments in call to "{name}"')
+        for p, v in zip(params, call.args):
+            if isinstance(v, ast.Starred):
+                raise TranspilationException(f'Starred argument in call to "{name}"')
+            bound[p] = v
+        for kw in call.keywords:
+            if kw.arg is None or kw.arg not in params or kw.arg in bound:
+                raise TranspilationException(
+                    f'Invalid keyword argument "{kw.arg}" in call to "{name}"')
+            bound[kw.arg] = kw.value
+        for p in params:
+            if p not in bound:
+                if p not in defaults:
+                    raise TranspilationException(
+                        f'Missing argument "{p}" in call to "{name}"')
+                bound[p] = copy.deepcopy(defaults[p])
+        return params, bound
+
+    def instantiate(self, call, want_value):
+        """Returns (statements, returned_expression_or_None)."""
+        name = call.func.attr
+        if name in self.stack:
+            raise TranspilationException(
+                'Recursive helper methods cannot be inlined: ' +
+                ' -> '.join(self.stack + [name]))
+        if len(self.stack) >= self.MAX_DEPTH:
+            raise TranspilationException(
+                f'Helper method nesting deeper than {self.MAX_DEPTH}')
+
+        fd = self.getFunctionDef(name)          # fresh copy
+        body = list(fd.body)
+        if (body and isinstance(body[0], ast.Expr)
+                and isinstance(body[0].value, ast.Constant)
+                and isinstance(body[0].value.value, str)):
+            body = body[1:]                      # docstring
+        ret_expr = None
+        if body and isinstance(body[-1], ast.Return):
+            ret_expr = body[-1].value
+            body = body[:-1]
+        for st in body:
+            for n in ast.walk(st):
+                if isinstance(n, ast.Return):
+                    raise TranspilationException(
+                        f'Helper method "{name}": return is only supported as '
+                        f'the last statement of the method')
+
+        params, bound = self._bind(name, fd, call)
+        stored = {n.id for st in body for n in ast.walk(st)
+                  if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store)}
+        self.counter += 1
+        prefix = f'_{name}{self.counter}_'
+
+        expr_only = (not body) and ret_expr is not None
+        mapping, binding = {}, []
+        for p in params:
+            arg = bound[p]
+            if p in stored or not (expr_only or isinstance(arg, ast.Constant)):
+                new = prefix + p                 # evaluate the argument once
+                mapping[p] = new
+                binding.append(ast.Assign(
+                    targets=[ast.Name(id=new, ctx=ast.Store())], value=arg))
+            else:
+                mapping[p] = arg                 # substitute
+        for n in stored - set(params):
+            mapping[n] = prefix + n
+
+        renamer = _Rename(mapping)
+        body = [renamer.visit(st) for st in body]
+        ret_expr = renamer.visit(ret_expr) if ret_expr is not None else None
+
+        self.stack.append(name)
+        try:
+            stmts = binding + self.block(body)
+            ret = None
+            if ret_expr is not None and want_value:
+                pre = []
+                ret = self.expr(ret_expr, pre)
+                stmts += pre
+        finally:
+            self.stack.pop()
+
+        if stmts and ret is not None:
+            # hoisted code: freeze the returned value so that later hoisted
+            # statements of the same expression cannot change it
+            tmp = prefix + 'ret'
+            stmts.append(ast.Assign(targets=[ast.Name(id=tmp, ctx=ast.Store())],
+                                    value=ret))
+            ret = ast.Name(id=tmp, ctx=ast.Load())
+        return stmts, ret
+
+
+# -----------------------------------------------------------------------------
+# Phase 1: classify attributes
+# -----------------------------------------------------------------------------
+class Classification:
+    """Result of phase 1 (+ initial values from phase 2)."""
+    def __init__(self, ports, constants, state, localNames):
+        self.ports = ports              # [port name]           (from the live object)
+        self.constants = constants      # {name: int}           (read-only attributes)
+        self.state = state              # {name: initial value} (written attributes)
+        self.locals = localNames        # [local variable name] (plain names in clock())
+
+    def setInitialValues(self, values):
+        self.state = dict(values)
+
+    def declarations(self):
+        return ([VerilogVariableDeclaration(n, 'integer') for n in self.state] +
+                [VerilogVariableDeclaration(n, 'integer') for n in self.locals])
+
+    def initialAssignments(self):
+        return [VerilogVariableAssignment(VerilogVariable(n, 'integer'),
+                                          VerilogConstant(v))
+                for n, v in self.state.items()]
+
+
+
+class AttributeUsage(ast.NodeVisitor):
+    """
+    Phase 1. Walks clock()/propagate() (after helper inlining, dictionary-port
+    resolution and alias inlining) and classifies every `self.<name>`:
+
+        port      name of an object port (taken from obj.inPorts/outPorts)
+        state     attribute that is written            (needs an initial value)
+        constant  attribute that is only read          (value from the live object)
+        local     plain Python name assigned in the method
+
+    Rejected with a TranspilationException: non-integer attributes (lists,
+    dicts, objects...), indexed reads/writes on attributes, method calls on
+    attributes other than get/put/prepare, unresolved self.method() calls,
+    assignments to ports, undefined names, local/port/state name clashes.
+    """
+    WIRE_METHODS = ('get', 'put', 'prepare')
+    FRAMEWORK_CALLS = ('getParameterValue', 'getParameter')
+
+    def __init__(self, obj):
+        self.obj = obj
+        self.ports = [p.name for p in list(obj.inPorts) + list(obj.outPorts)]
+        self.written, self.read = {}, {}
+        self.assigned, self.loaded = {}, {}
+
+    def analyze(self, node):
+        self.visit(node)
+
+        portset = set(self.ports)
+        for name in self.written:
+            if name in portset:
+                raise TranspilationException(
+                    f'self.{name} is a port: write it with put()/prepare(), '
+                    f'not with an assignment')
+
+        state = {}
+        for name in self.written:
+            self._integerValue(name, required=False)
+            state[name] = None
+
+        constants = {}
+        for name in self.read:
+            if name in portset or name in self.written:
+                continue
+            constants[name] = self._integerValue(name, required=True)
+
+        for name, n in self.loaded.items():
+            if name not in self.assigned:
+                raise TranspilationException(
+                    f'Name "{name}" is used but never assigned in the method '
+                    f'(only self.<attribute> and local variables are supported)')
+
+        clash = set(self.assigned) & (portset | set(state))
+        if clash:
+            raise TranspilationException(
+                f'Local variable(s) {sorted(clash)} have the same name as a port '
+                f'or state attribute; rename the local variable')
+
+        return Classification(list(self.ports), constants, state, list(self.assigned))
+
+    def _integerValue(self, name, required):
+        import numbers
+        if not hasattr(self.obj, name):
+            if required:
+                raise TranspilationException(
+                    f'self.{name} is read but the object has no such attribute')
+            return None
+        v = getattr(self.obj, name)
+        if isinstance(v, numbers.Integral):
+            return int(v)
+        raise TranspilationException(
+            f'self.{name} is a {type(v).__name__}: only integer attributes are '
+            f'supported (containers such as list, dict, tuple or objects are not)')
+
+    # ---- stores -------------------------------------------------------------
+    def _store(self, target):
+        if isinstance(target, (ast.Tuple, ast.List)):
+            for t in target.elts:
+                self._store(t)
+        elif isinstance(target, ast.Starred):
+            self._store(target.value)
+        elif isinstance(target, ast.Name):
+            self.assigned[target.id] = target
+        elif isSelfAttribute(target):
+            self.written[target.attr] = target
+        else:
+            raise TranspilationException(
+                f'Unsupported assignment target "{safeUnparse(target)}": only '
+                f'local names and self.<attribute> are supported (writes into '
+                f'containers/memories are not)')
+
+    def visit_Assign(self, node):
+        self.visit(node.value)
+        for t in node.targets:
+            self._store(t)
+
+    def visit_AnnAssign(self, node):
+        if node.value is not None:
+            self.visit(node.value)
+        self._store(node.target)
+
+    def visit_AugAssign(self, node):
+        self.visit(node.value)
+        if isSelfAttribute(node.target):
+            self.read.setdefault(node.target.attr, node.target)
+        elif isinstance(node.target, ast.Name):
+            self.loaded.setdefault(node.target.id, node.target)
+        self._store(node.target)
+
+    # ---- reads --------------------------------------------------------------
+    def visit_Name(self, node):
+        if isinstance(node.ctx, ast.Store):
+            self.assigned[node.id] = node
+        else:
+            self.loaded.setdefault(node.id, node)
+
+    def visit_Attribute(self, node):
+        if isSelfAttribute(node):
+            if isinstance(node.ctx, ast.Store):
+                self.written[node.attr] = node
+            else:
+                self.read.setdefault(node.attr, node)
+            return
+        raise TranspilationException(
+            f'Unsupported reference "{safeUnparse(node)}": only self.<attribute> '
+            f'is supported. Store external values in an attribute in the constructor.')
+
+    def _unsupportedLiteral(self, node, kind):
+        hint = ''
+        if isinstance(node, ast.Tuple) and len(node.elts) == 1:
+            hint = (' A trailing comma creates a one-element tuple '
+                    '(x = a.get(), is a tuple): remove the comma.')
+        raise TranspilationException(
+            f'{kind} expression "{safeUnparse(node)}" is not supported: only '
+            f'integer values can be transpiled.{hint}')
+
+    def visit_Tuple(self, node):
+        if isinstance(node.ctx, ast.Store):      # e.g. for-loop targets
+            return self.generic_visit(node)
+        self._unsupportedLiteral(node, 'Tuple')
+
+    def visit_List(self, node):
+        if isinstance(node.ctx, ast.Store):
+            return self.generic_visit(node)
+        self._unsupportedLiteral(node, 'List')
+
+    def visit_Set(self, node):
+        self._unsupportedLiteral(node, 'Set')
+
+    def visit_Dict(self, node):
+        self._unsupportedLiteral(node, 'Dict')
+
+    def visit_Subscript(self, node):
+        if isSelfAttribute(node.value):
+            raise TranspilationException(
+                f'Indexed access "{safeUnparse(node)}": containers are not supported')
+        self.generic_visit(node)
+
+    def visit_Call(self, node):
+        f = node.func
+        if isinstance(f, ast.Attribute):
+            if isSelfAttribute(f):                         # self.method(...)
+                if f.attr not in self.FRAMEWORK_CALLS:
+                    raise TranspilationException(
+                        f'Call to self.{f.attr}(...) cannot be inlined or '
+                        f'transpiled: "{safeUnparse(node)}"')
+            elif isSelfAttribute(f.value):                 # self.x.method(...)
+                if f.attr not in self.WIRE_METHODS:
+                    raise TranspilationException(
+                        f'Unsupported method call "{safeUnparse(node)}": only '
+                        f'get/put/prepare on ports are supported')
+                if f.value.attr not in self.ports:
+                    raise TranspilationException(
+                        f'self.{f.value.attr} is not a port of the object '
+                        f'("{safeUnparse(node)}")')
+            # other forms (a.get()) are diagnosed by ReplaceWireCalls
+        elif not isinstance(f, ast.Name):
+            self.visit(f)
+        for a in node.args:
+            self.visit(a)
+        for k in node.keywords:
+            self.visit(k.value)
+
+
+# -----------------------------------------------------------------------------
+# Phase 2: initial values of state variables
+# -----------------------------------------------------------------------------
+class InitialValueExtractor:
+    """
+    Phase 2. Reads the constructor and returns {state name: initial integer}.
+
+    The right-hand side of every assignment to a state attribute must be
+        * an integer (or bool) literal, optionally with a unary sign, or
+        * self.<name> where <name> is a constant: any integer attribute that
+          is not a port and that clock()/propagate() never writes (whether or
+          not it reads it). Its value is taken from the live object.
+    Nothing else is evaluated: no locals, no constructor parameters, no
+    expressions, no calls. Assignments inside if/for/while/try/unpacking that
+    touch a state attribute are rejected as well.
+    """
+
+    def __init__(self, obj, classification, behaviour='clock'):
+        self.obj = obj
+        self.c = classification
+        self.behaviour = behaviour
+
+    def extract(self, init_fd):
+        values = {}
+        for stmt in init_fd.body:
+            self._statement(stmt, values)
+
+        missing = [s for s in self.c.state if s not in values]
+        if missing:
+            raise TranspilationException(
+                f'No initial value found in the constructor for state '
+                f'variable(s) {missing} (written in {self.behaviour}()). Assign '
+                f'them at the top level of __init__ with a literal or a '
+                f'constant attribute, e.g. self.{missing[0]} = 0')
+        return {s: values[s] for s in self.c.state}
+
+    def _resolve(self, node):
+        import numbers
+        if (isinstance(node, ast.UnaryOp)
+                and isinstance(node.op, (ast.USub, ast.UAdd))
+                and isinstance(node.operand, ast.Constant)):
+            v = self._resolve(node.operand)
+            return -v if isinstance(node.op, ast.USub) else v
+        if isinstance(node, ast.Constant):
+            if isinstance(node.value, (bool, int)):
+                return int(node.value)
+            raise _NotConstant(f'{type(node.value).__name__} literal is not an integer')
+        if isSelfAttribute(node):
+            name = node.attr
+            if name in self.c.state:
+                raise _NotConstant(f'self.{name} is a state variable, not a constant')
+            if name in self.c.ports:
+                raise _NotConstant(f'self.{name} is a port, not a constant')
+            # Not written in clock()/propagate(): a constant by definition,
+            # whether or not it is read there. Its live value is the value
+            # given in the constructor.
+            if name in self.c.constants:
+                return self.c.constants[name]
+            if not hasattr(self.obj, name):
+                raise _NotConstant(f'self.{name} does not exist in the object')
+            live = getattr(self.obj, name)
+            if isinstance(live, numbers.Integral):
+                return int(live)
+            raise _NotConstant(
+                f'self.{name} is a {type(live).__name__}: only integer constants '
+                f'are supported')
+        raise _NotConstant(
+            f'"{safeUnparse(node)}" is neither an integer literal nor a constant attribute')
+
+    def _forbidState(self, node):
+        for n in ast.walk(node):
+            if (isinstance(n, ast.Attribute) and isSelfAttribute(n)
+                    and isinstance(n.ctx, ast.Store) and n.attr in self.c.state):
+                raise TranspilationException(
+                    f'State variable self.{n.attr} is assigned in a construct '
+                    f'that is not a plain top-level assignment (if/for/while/try/'
+                    f'unpacking): "{safeUnparse(node)}". Assign its initial value '
+                    f'with a literal or constant attribute at the top level.')
+
+    def _statement(self, stmt, values):
+        if isinstance(stmt, ast.Assign):
+            for t in stmt.targets:
+                self._assign(t, stmt.value, values, stmt)
+        elif isinstance(stmt, ast.AnnAssign):
+            if stmt.value is not None:
+                self._assign(stmt.target, stmt.value, values, stmt)
+        elif isinstance(stmt, (ast.Expr, ast.Pass, ast.Import, ast.ImportFrom)):
+            pass          # super().__init__(...), self.addIn(...), docstrings
+        else:             # AugAssign, If, For, While, Try, ...
+            self._forbidState(stmt)
+
+    def _assign(self, target, value, values, stmt):
+        if isinstance(target, (ast.Tuple, ast.List)):
+            if (isinstance(value, (ast.Tuple, ast.List))
+                    and len(value.elts) == len(target.elts)
+                    and not any(isinstance(e, ast.Starred)
+                                for e in target.elts + value.elts)):
+                for t, v in zip(target.elts, value.elts):
+                    self._assign(t, v, values, stmt)
+            else:
+                self._forbidState(target)
+            return
+        if not (isSelfAttribute(target) and target.attr in self.c.state):
+            return                    # locals, ports, constants: nothing to do
+        try:
+            values[target.attr] = self._resolve(value)
+        except _NotConstant as e:
+            raise TranspilationException(
+                f'Cannot determine the initial value of state variable '
+                f'self.{target.attr}: {e}\n'
+                f'  in the constructor: "{safeUnparse(stmt)}"\n'
+                f'  Initial values must be integer literals or integer '
+                f'attributes never written in {self.behaviour}().')
+
+
+
+# -----------------------------------------------------------------------------
+# Phase 3: replace names/attributes using the classification
+# -----------------------------------------------------------------------------
+   
 class TracedTransformer(ast.NodeTransformer):
     """Base class for all passes: adds the offending Python statement to errors."""
     def visit(self, node):
@@ -89,53 +682,39 @@ class TracedTransformer(ast.NodeTransformer):
             result._py_line = getattr(node, '_py_line', None)
         return result
 
-class ResolveExternalConstants(TracedTransformer):
+class ReplaceWiresAndVariables(TracedTransformer):
     """
-    Resolves constructor assignments of constants defined in other modules:
-
-        self.OPCODE_DEY = id.OPCODE_DEY       (id = an imported module)
-
-    The AST is only used to detect the pattern. The value is taken from the
-    runtime object (the constructor has already run), and the assignment is
-    rewritten as `self.NAME = NAME`, which ExtractInitializers already
-    handles as an inlined constant (like `self.n = n`).
+    port      -> VerilogWire
+    state     -> VerilogVariable
+    constant  -> VerilogConstant (inlined)
+    local     -> VerilogVariable
+    anything else is an error (no more silent creation of 'integer' variables).
     """
-    def __init__(self, obj):
+    def __init__(self, classification):
         super().__init__()
-        self.obj = obj
+        self.c = classification
+        self.ports = set(classification.ports)
 
-    @staticmethod
-    def rootName(node):
-        # id.OPCODE_DEY -> 'id' ; a.b.c -> 'a'
-        while isinstance(node, ast.Attribute):
-            node = node.value
-        return node.id if isinstance(node, ast.Name) else None
+    def visit_Name(self, node):
+        if node.id in self.c.locals:
+            return VerilogVariable(node.id, 'integer')
+        raise TranspilationException(
+            f'Unsupported name "{node.id}" (unknown variable or unsupported call)')
 
-    def visit_Assign(self, node):
-        if not (len(node.targets) == 1
-                and isSelfAttribute(node.targets[0])
-                and isinstance(node.value, ast.Attribute)):
-            return node
-
-        root = self.rootName(node.value)
-        if root is None or root == 'self':
-            return node      # self.a = self.b: not an external reference
-
-        vname = node.targets[0].attr
-        if not hasattr(self.obj, vname):
+    def visit_Attribute(self, node):
+        if not isSelfAttribute(node):
             raise TranspilationException(
-                f'Cannot resolve external constant "{ast.unparse(node.value)}": '
-                f'the object has no attribute "{vname}"')
-
-        value = getattr(self.obj, vname)
-        if not isinstance(value, (int, bool)):
-            raise TranspilationException(
-                f'External reference "{ast.unparse(node.value)}" must be an '
-                f'integer, found {type(value).__name__}')
-
-        new = ast.Assign(targets=node.targets,
-                         value=ast.Name(id=vname, ctx=ast.Load()))
-        return ast.copy_location(new, node)
+                f'Unsupported reference "{safeUnparse(node)}"')
+        name = node.attr
+        if name in self.ports:
+            return VerilogWire(name)
+        if name in self.c.state:
+            return VerilogVariable(name, 'integer')
+        if name in self.c.constants:
+            return VerilogConstant(self.c.constants[name])
+        raise TranspilationException(
+            f'self.{name} was not classified as port, state or constant')
+ 
     
 def createVerilogBody(node, slist=''):
     # the Module node contains a body, that contains a list, containting
@@ -164,6 +743,29 @@ class Python2VerilogTranspiler:
 
     _last_src = None     # last python statement seen while generating verilog
 
+    def getFunctionDef(self, name):
+        """Fresh copy of the FunctionDef of a method of the object."""
+        import copy
+        if self.ast_tree is None:
+            fd = getMethodASTInspectingLiveObject(self.obj, name)
+        else:
+            fd = next(n for n in self.ast_tree.body
+                      if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))
+                      and n.name == name)
+        assert isinstance(fd, (ast.FunctionDef, ast.AsyncFunctionDef)), \
+            f'cannot get the source of method {name}'
+        return copy.deepcopy(fd)
+    
+    def _prepareBehaviour(self, method):
+        """clock()/propagate() with simulation-only code removed, helper methods
+        inlined and dictionary ports resolved."""
+        fd = self.getFunctionDef(method)
+        fd = RemoveDoNotSynthesize(self.obj).process(fd)
+        fd = InlineHelperMethods(self.obj, self.getFunctionDef).process(fd)
+        fd = RemoveDoNotSynthesize(self.obj).process(fd)      # inside inlined bodies
+        fd = ResolveDictionaryPorts(self.obj).visit(fd)
+        return fd
+
     def transpileCombinational(self):
         return self._guarded(self._transpileCombinational)
 
@@ -184,58 +786,41 @@ class Python2VerilogTranspiler:
                             f'(class {cls.__name__}, file {fname})')
             raise
             
+
     def _transpileCombinational(self):
-        '''
-        Transpile RTL style behavioural descriptions
+        fd = self._prepareBehaviour('propagate')
+        node = createVerilogBody(fd.body, '*')
+        assert isinstance(node, ast.AST)
 
-        Returns
-        -------
-        str
-            the equivalent RTL
-
-        '''
-        
-        module = self.getMethodAST('__init__')
-        node = createVerilogBody(module.body)
-        
-        initExtracter = ExtractInitializers(self.obj)
-        init = initExtracter.visit(node)
-        
-        module = self.getMethodAST('propagate')
-        module = RemoveDoNotSynthesize(self.obj).process(module)
-        module = ResolveDictionaryPorts(self.obj).visit(module)
-        node = createVerilogBody(module.body, '*')
-        
-        #initExtracter = ExtractInitializers(self.obj)
-        #init = initExtracter.visit(node)
-
-    
-        assert(isinstance(node, ast.AST))
-        
         node = RemovePrints().visit(node)
         node = RemoveAssert().visit(node)
-        node = InlineWireAliases(self.obj).visit(node)  
-        node = ReplaceWidthCalls(self.obj).visit(node)            
-        
+        node = InlineWireAliases(self.obj).visit(node)
+        node = ReplaceWidthCalls(self.obj).visit(node)
+
+        # phase 1 (phase 2 is not needed: combinational logic has no state)
+        classification = AttributeUsage(self.obj).analyze(node)
+        if classification.state:
+            raise TranspilationException(
+                f'propagate() writes attribute(s) {list(classification.state)}: '
+                f'combinational logic cannot have state')
+
+        # phase 3
         node = ReplaceIf().visit(node)
         node = ReplaceParameterCalls().visit(node)
         node = ReplaceWireCalls().visit(node)
         node = ReplaceExpr().visit(node)
         node = ReplaceOperators().visit(node)
-        node = ReplaceOperators().visit(node) # repeat to handle Compare
+        node = ReplaceOperators().visit(node)    # repeat to handle Compare
 
-        #node = ReplaceAttribute().visit(node)
-        wiresAndVars = ReplaceWiresAndVariables(initExtracter.ports, initExtracter.variables, initExtracter.arguments)
+        wiresAndVars = ReplaceWiresAndVariables(classification)
         node = wiresAndVars.visit(node)
         node = ReplaceConstant().visit(node)
         node = ReplaceAssign().visit(node)
- 
-        node.wires.variables = wiresAndVars.variables.values();
-        # node = FlattenOperators().visit(node)
 
+        node.wires.wires = [VerilogWire(p) for p in classification.ports]
+        node.wires.variables = classification.declarations()
         return node
-        #return Python2VerilogTranspiler.toVerilog(node)
-        #return self.transpileUnknown(node)
+
 
     def getMethodAST(self, method_name):
         if (self.ast_tree is None):
@@ -247,87 +832,62 @@ class Python2VerilogTranspiler:
         return tree
         
     def _transpileSequential(self):
-        '''
-        Transpile RTL style behavioural descriptions
+        fd = self._prepareBehaviour('clock')
+        clkname = getObjectClockDriver(self.obj).name
+        node = createVerilogBody(fd.body, 'posedge {}'.format(clkname))
+        assert isinstance(node, ast.AST)
 
-        Returns
-        -------
-        str
-            the equivalent RTL
+        node = RemovePrints().visit(node)
+        node = RemoveAssert().visit(node)
+        node = InlineWireAliases(self.obj).visit(node)
+        node = ReplaceWidthCalls(self.obj).visit(node)
 
-        '''
-        # start analyzing the constructor to get wires and variables
-        
-        module = self.getMethodAST('__init__')
-        assert(isinstance(module, ast.FunctionDef))
-        module = ResolveExternalConstants(self.obj).visit(module)
-        node = createVerilogBody(module.body)
-        
-        initExtracter = ExtractInitializers(self.obj)
-        
-        init = initExtracter.visit(node)
-        
+        # phase 1: classify attributes from the use in clock()
+        classification = AttributeUsage(self.obj).analyze(node)
+
+        # phase 2: initial values of the state from the constructor
+        initial = InitialValueExtractor(self.obj, classification, 'clock') \
+            .extract(self.getFunctionDef('__init__'))
+        classification.setInitialValues(initial)
+        init_body = classification.initialAssignments()
+
         if hasattr(self.obj, 'initial'):
             # Add the initialization done at the initial method
             module = self.getMethodAST('initial')
-            node = getBody(module)
-        
-            node = ReplaceParameterCalls().visit(node)
-            node = ReplaceWireCalls().visit(node)
-            node = ReplaceExpr().visit(node)
-            node = ReplaceOperators().visit(node)
-            node = ReplaceConstant().visit(node)
-            
-            #print('Constructor Initial=', init.init.body)
-            #print('initial method=', node.process.body)
-            init.init.body.extend(node.process.body)
-        
-        module = self.getMethodAST('clock')
-        module = RemoveDoNotSynthesize(self.obj).process(module)
-        module = ResolveDictionaryPorts(self.obj).visit(module)
-        clkname = getObjectClockDriver(self.obj).name
+            initnode = getBody(module)
 
-        node = createVerilogBody(module.body, 'posedge {}'.format(clkname))
-        node.init.body = init.init.body
-    
-        assert(isinstance(node, ast.AST))
-        
-        
-        node = RemovePrints().visit(node)
-        node = RemoveAssert().visit(node)
-        node = InlineWireAliases(self.obj).visit(node)  # NEW, before ReplaceWireCalls
-        node = ReplaceWidthCalls(self.obj).visit(node)                    
-        # node = IfTreeToCaseTransformer().visit(node)
-        
+            initnode = ReplaceParameterCalls().visit(initnode)
+            initnode = ReplaceWireCalls().visit(initnode)
+            initnode = ReplaceExpr().visit(initnode)
+            initnode = ReplaceOperators().visit(initnode)
+            initnode = ReplaceConstant().visit(initnode)
+            init_body.extend(initnode.process.body)
+
+        node.init.body = init_body
+
+        # phase 3: transpile
         node = ReplaceMatch().visit(node)
         node = ReplaceIf().visit(node)
         node = ReplaceParameterCalls().visit(node)
         node = ReplaceWireCalls().visit(node)
-        
+
         node = PropagateConstants().process(node)
-        
+
         node = ReplaceExpr().visit(node)
         node = ReplaceOperators().visit(node)
-        node = ReplaceOperators().visit(node) # repeat to handle Compare
-        node = ReplaceOperators().visit(node) # repeat to handle Compare
-        
-        wiresAndVars = ReplaceWiresAndVariables(initExtracter.ports, initExtracter.variables, initExtracter.arguments)
+        node = ReplaceOperators().visit(node)    # repeat to handle Compare
+        node = ReplaceOperators().visit(node)
+
+        wiresAndVars = ReplaceWiresAndVariables(classification)
         node = wiresAndVars.visit(node)
         node = ReplaceConstant().visit(node)
         node = ReplaceAssign().visit(node)
         node = ReplaceIfExp().visit(node)
         node = ReplaceDocStrings().visit(node)
-        
-        
-        
-        node.wires.variables = wiresAndVars.variables.values();
-        #node = FlattenOperators().visit(node)
 
-        # print('variables', node.wires.variables)
-        
-        return node;
-        # return Python2VerilogTranspiler.toVerilog(node)
-        #return self.transpileUnknown(node)
+        node.wires.wires = [VerilogWire(p) for p in classification.ports]
+        node.wires.variables = classification.declarations()
+        return node
         
     @staticmethod
     def toVerilog(node):
@@ -355,7 +915,7 @@ class Python2VerilogTranspiler:
             return str
         
         if not(hasattr(node, 'toVerilog')):
-            raise Exception('No toVerilog for', type(node), node)
+            raise TranspilationException('No toVerilog for', type(node), node)
         else:
             toV = getattr(node, 'toVerilog')
             return toV()
@@ -880,46 +1440,7 @@ class ReplaceIfExp(TracedTransformer):
         return VerilogTernaryConditionalOperator(cond, positive, negative)
         
 
-class ReplaceWiresAndVariables(TracedTransformer):
-    # We replace names by verilog wires or variables that were identified in the constructor
-    
-    def __init__(self, ports, variables, arguments):
-        self.ports = ports
-        self.variables = variables
-        self.arguments = arguments
-        
-    def visit_Name(self, node):
-        
-        name = node.id
-        if (name in self.ports.keys()):
-            return VerilogWire(name)
 
-        if (name in self.variables.keys()):
-            return VerilogVariable(name, self.variables[name].type)
-        
-        if (name in self.arguments.keys()):
-            return self.arguments[name]
-
-        # create new variable
-        self.variables[name] = VerilogVariableDeclaration(name, 'integer')
-        return VerilogVariable(name, 'integer')
-
-    def visit_Attribute(self, node):
-        
-        name = node.attr
-        if (name in self.ports.keys()):
-            return VerilogWire(name)
-
-        if (name in self.variables.keys()):
-            return VerilogVariable(name, self.variables[name].type)
-        
-        if (name in self.arguments.keys()):
-            return self.arguments[name]
-
-        # create new variable
-        self.variables[name] = VerilogVariableDeclaration(name, 'integer')
-        return VerilogVariable(name, 'integer')
-    
 
 class ResolveDictionaryPorts(TracedTransformer):
     """
@@ -1013,148 +1534,7 @@ class ReplaceAssign(TracedTransformer):
         
         return node
 
-class ExtractInitializers(TracedTransformer):
-    # We get port descriptions from addIn, addOut calls
-    # @todo Why do we do it like this instead of analyzing the port information of the object ??
-    
-    # @todo handle interface functions
-    # we save ports as a dictionary with associated with a VerilogWire object
-    
-    # we get variables from  simple assignments like self.state = 0 in the constructor
-    
-    # we get arguments from simple assignments like self.n = n
-    '''
-    The goal of this class is to collect information from the constructor of the class.
-    We want to know variable declarations and initializations.
-    
-    things like 
-    - self.state = 0
-    - self.add = add (where add is a parameter of the constructor)
-    
-    What we will collect are
-    - existing variables
-    - existing class arguments
-    '''
-    
-    
-    
-    def __init__(self, obj):
-        self.obj = obj
-        self.ports = {}
-        self.variables = {}
-        self.arguments = {}
-        
-    # Extracts initializers from class constructor
-    def visit_Constant(self, node):
-        return VerilogConstant(node.value)
-    
-    def visit_Num(self, node):
-        return VerilogConstant(node.n)
 
-    
-    def visit_VerilogBody(self, node):
-        self.top = node
-        node = ast.NodeTransformer.generic_visit(self, node)
-    
-        # Ports created in loops or helper calls (addIn/addOut inside a
-        # for, with dictionaries...) cannot be seen as simple assignments:
-        # take them from the runtime object.
-        for port in list(self.obj.inPorts) + list(self.obj.outPorts):
-            if port.name not in self.ports:
-                w = VerilogWire(port.name)
-                self.ports[port.name] = w
-                self.top.wires.wires.append(w)
-        return node
-    
-    def visit_Assign(self, node):
-        from py4hw.rtl_generation import getAstName
-
-        
-        
-        if (isinstance(node.value, ast.Call)):
-            # We record wires that are used in addIn, addOut calls...
-            fname = getAstName(node.value.func)
-            pname = ''
-            
-            if (fname == 'addIn'):
-                pname = node.targets[0].attr
-                # print('in port', pname)
-            elif (fname == 'addOut'):
-                pname = node.targets[0].attr
-                # print('out port', node.targets[0].attr)
-            elif (fname == 'addInterfaceSink'):
-                # @todo review what to do here
-                pass
-            else:
-                print('# name not expected name:', fname)
-
-            w = VerilogWire(pname)
-            self.ports[pname] = w        
-            self.top.wires.wires.append(w)
-            return None
-        
-        # Change ast.Num to ast.Constant and check if the value is an int or float
-        elif isinstance(node.value, ast.Constant):
-            vname = node.targets[0].attr
-            vvalue = node.value.value
-            nvalue = node.value
-            
-            
-            if (isinstance(vvalue, bool)):
-                # Convert boolean values to integers
-                vvalue = int(vvalue)
-                nvalue = VerilogConstant(vvalue)
-                
-            if not(isinstance(vvalue, int)):
-                raise TranspilationException(f'Value should be integer {ast.unparse(node)}')
-            
-            # Change node.value.n to node.value.value
-            var = VerilogVariable(vname, type(vvalue))
-            self.top.wires.variables.append(var)
-            node = VerilogVariableAssignment(var, nvalue)
-            node = ast.NodeTransformer.generic_visit(self, node)
-            self.top.init.body.append(node)
-        
-            # save variable
-            self.variables[vname] = VerilogVariableDeclaration(vname, 'integer')
-            return None
-
-        # ast.Num was deprecated after Python 3.8
-        # elif (isinstance(node.value, ast.Num)):
-        #     vname = node.targets[0].attr
-        #     var = VerilogVariable(vname, type(node.value.n))
-        #     self.top.wires.variables.append(var)
-        #     node = VerilogVariableAssignment(var, node.value)
-        #     node = ast.NodeTransformer.generic_visit(self, node)
-        #     self.top.init.body.append(node)
-
-        #     # save variable
-        #     self.variables[vname] = VerilogVariableDeclaration(vname, 'integer')
-        #     return None
-        
-        
-        elif (isinstance(node.value, ast.Name)):
-            vname = node.targets[0].attr
-            value = getattr(self.obj, vname)
-            if isinstance(value, dict):
-                return None      # wire dictionary: resolved by ResolveDictionaryPorts
-            self.arguments[vname] = VerilogConstant(value)
-            return None
-        else:
-            raise Exception(f'Assign not handled: {ast.unparse(node)} type:', type(node.value) )
-        
-        return node
-                
-    def visit_Call(self, node):
-        from py4hw.rtl_generation import getAstName
-
-        attr = getAstName(node.func)
-        
-        #print('checking call', attr)
-        if (attr == '__init__'):
-            return None
-        
-        return node
 
 class FlattenOperators(TracedTransformer):
     # If recursive operators are found they are extracted, new wires
