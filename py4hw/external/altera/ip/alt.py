@@ -8,6 +8,7 @@ Created on Mon Oct  5 23:06:07 2026
 
 import py4hw
 import re
+from intelhex import IntelHex
 
 
 class alt_jtag_atlantic (py4hw.Logic):
@@ -123,7 +124,11 @@ def load_mif(path, depth, width):
 
 
 def load_hex(path, depth, width):
-    """Parse an Intel HEX file (byte addressed) into a list of `depth` words."""
+    """
+    Parse an Intel HEX file (byte addressed) into a list of `depth` words.
+    @todo we should substitute this by using intelhex
+    
+    """
     mem = [0] * depth
     bpw = (width + 7) // 8                      # bytes per word
     base = 0
@@ -146,6 +151,44 @@ def load_hex(path, depth, width):
         elif typ == 1:
             break
     return [v & ((1 << width) - 1) for v in mem]
+
+
+def hex_to_mif(hex_path, mif_path, word_width=8, depth=None):
+    ih = IntelHex(hex_path)
+    bytes_per_word = word_width // 8
+    
+    # Determine memory range
+    min_addr = ih.minaddr()
+    max_addr = ih.maxaddr()
+    total_bytes = max_addr - min_addr + 1
+    
+    if depth is None:
+        depth = (total_bytes + bytes_per_word - 1) // bytes_per_word
+
+    with open(mif_path, 'w') as mif:
+        mif.write(f"WIDTH={word_width};\n")
+        mif.write(f"DEPTH={depth};\n\n")
+        mif.write("ADDRESS_RADIX=HEX;\n")
+        mif.write("DATA_RADIX=HEX;\n\n")
+        mif.write("CONTENT BEGIN\n")
+
+        for word_addr in range(depth):
+            byte_addr = min_addr + (word_addr * bytes_per_word)
+            
+            # Combine bytes into a word (little-endian)
+            word_val = 0
+            for b in range(bytes_per_word):
+                byte_val = ih[byte_addr + b] # Defaults to 0xFF if unallocated
+                word_val |= (byte_val << (8 * b))
+            
+            # Format hex output to match exact width
+            hex_digits = word_width // 4
+            mif.write(f"\t{byte_addr:X} : {word_val:0{hex_digits}X};\n")
+
+        mif.write("END;\n")
+
+
+
 
 
 class alt_sync_ram(py4hw.Logic):
@@ -190,6 +233,7 @@ class alt_sync_ram(py4hw.Logic):
 
         # simulation model
         self.mem = [0] * self.depth
+        
         if init_file is not None:
             low = init_file.lower()
             if low.endswith('.mif'):
@@ -200,8 +244,46 @@ class alt_sync_ram(py4hw.Logic):
                 raise ValueError('init_file must be .mif, .hex, or .ihx')
 
     def getExtraFiles(self):
-        return self.init_file
+        import os
+        dst_file = os.path.splitext(self.init_file)[0] + '.mif'
+        dst_payload = self.mem_to_mif(self.width)
+        
+        #print('get extra files', dst_file, len(dst_payload))
+        
+        return [(dst_file, dst_payload)]
 
+    def mem_to_mif(self, word_width=8, depth=None):
+        bytes_per_word = word_width // 8
+        
+        # Determine memory range
+        min_addr = 0
+        max_addr = (1 << self.addr_width) - 1
+        total_bytes = max_addr - min_addr + 1
+        
+        if depth is None:
+            depth = (total_bytes + bytes_per_word - 1) // bytes_per_word
+
+        mif = ''
+        mif += f"WIDTH={word_width};\n"
+        mif += f"DEPTH={depth};\n\n"
+        mif += "ADDRESS_RADIX=HEX;\n"
+        mif += "DATA_RADIX=HEX;\n\n"
+        mif += "CONTENT BEGIN\n"
+
+        for word_addr in range(depth):
+            
+            # Combine bytes into a word (little-endian)
+            word_val = self.mem[word_addr]
+            
+            # Format hex output to match exact width
+            ahex_digits = self.addr_width // 4
+            hex_digits = word_width // 4
+            mif += f"\t{word_addr:0{ahex_digits}X} : {word_val:0{hex_digits}X};\n"
+
+        mif += "END;\n"
+            
+        return mif
+        
     # def structureName(self):
     #     # one Verilog module per distinct configuration
     #     tag = 'dp' if self.dual else 'sp'
@@ -221,8 +303,9 @@ class alt_sync_ram(py4hw.Logic):
         self.q.prepare(self.mem[ra] if ra < self.depth else 0)
 
     def verilogBody(self):
-    
+        import os
         clkname = self.getTop().clockDriver.name
+        dst_file = os.path.splitext(self.init_file)[0] + '.mif'
     
         ret = ''
         ret += 'altsyncram #(\n'
@@ -244,7 +327,7 @@ class alt_sync_ram(py4hw.Logic):
         ret += f'  .numwords_a({self.depth}),\n'
         ret += '  .width_byteena_a(1),\n'
         if self.init_file is not None:
-            path = self.init_file.replace('\\', '/')
+            path = dst_file.replace('\\', '/')
             ret += f'  .init_file("{path}"),\n'
         #ret += f'  .intended_device_family("{self.device_family}"),\n'
         ret += '  .lpm_type("altsyncram")\n'
