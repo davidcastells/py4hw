@@ -16,6 +16,7 @@ from .bitwise import Or2
 from .bitwise import Mux2
 from .bitwise import Not
 from .bitwise import Select
+from .bitwise import SelectDefault
 from .bitwise import Range
 from .arithmetic import ShiftLeftConstant
 from .bitwise import ConcatenateMSBF
@@ -26,6 +27,7 @@ from .arithmetic import Add
 from .arithmetic import Abs
 from .arithmetic import Mul
 from .arithmetic import CountLeadingZeros
+from .arithmetic import Sign
 from .relational import Swap
 from .relational import FPComparator_SP
 from .relational import Equal
@@ -633,7 +635,8 @@ class FPtoInt_SP(Logic):
 
         frac0 = g.hw_concatenate_msbf([real_m, zero_tail]) # 56 bits
         
-        sign_real_e = g.hw_sign(real_e)
+        sign_real_e = self.wire('sign_real_e')
+        Sign(self, 'sign_real_e', real_e, sign_real_e)
 
         # if exponent is positive we have to shift left first by e
         # then shift right 23 bits. So the shift right will be 23-real_e
@@ -673,18 +676,18 @@ class FPtoInt_SP(Logic):
         d_small = g.hw_constant(32, 0)
         
         # positive exponent
-        select_default = g.hw_or2(g.hw_not(select_denorm), g.hw_not(select_small))
+        #select_default = g.hw_and2(g.hw_not(select_denorm), g.hw_not(select_small))
         p_lost_default = pos_ext_p_lost
         invalid_default = too_big
         d_default = final_m
 
         Buf(self, 'denorm', is_denorm, denorm)
-        Select(self, 'select_p_lost', [select_denorm, select_small, select_default], 
-               [p_lost_denorm, p_lost_small, p_lost_default], p_lost)
-        Select(self, 'select_invalid', [select_denorm, select_small, select_default],
-               [invalid_denorm, invalid_small, invalid_default], invalid)
-        Select(self, 'select_d', [select_denorm, select_small, select_default], 
-               [d_denorm, d_small, d_default], r)
+        SelectDefault(self, 'select_p_lost', [select_denorm, select_small], 
+               [p_lost_denorm, p_lost_small], p_lost_default, p_lost, useWireNames=True)
+        SelectDefault(self, 'select_invalid', [select_denorm, select_small],
+               [invalid_denorm, invalid_small], invalid_default, invalid, useWireNames=True)
+        SelectDefault(self, 'select_d', [select_denorm, select_small], 
+               [d_denorm, d_small], d_default, r, useWireNames=True)
 
 
 class InttoFP_SP(Logic):
