@@ -15,7 +15,14 @@ class VGATestPattern(py4hw.Logic):
         super().__init__(parent, name)
         
        
-        self.vga_if = self.addInterfaceSource('', vga_if)
+        #self.vga_if = self.addInterfaceSource('', vga_if)
+        self.r = self.addOut('r', vga_if.R)
+        self.g = self.addOut('g', vga_if.G)
+        self.b = self.addOut('b', vga_if.B)
+        
+        self.hsync = self.addOut('hsync', vga_if.HS)        
+        self.vsync = self.addOut('vsync', vga_if.VS) 
+        
         self.x = 0
         self.y = 0
         
@@ -61,12 +68,19 @@ class VGATestPattern(py4hw.Logic):
         vg = ((divx >> 1) & 1) * 0xFF
         vb = ((divx >> 2) & 1) * 0xFF       
 
-        self.vga_if.R.prepare(vr)
-        self.vga_if.G.prepare(vg)
-        self.vga_if.B.prepare(vb)
+        self.r.prepare(vr)
+        self.g.prepare(vg)
+        self.b.prepare(vb)
         
-        self.vga_if.VS.prepare(0 if (self.y >= (480+10)) and (self.y < (480+10+2))  else 1)
-        self.vga_if.HS.prepare(0 if (self.x >= (640+16)) and ( self.x < (640+16+96)) else 1)
+        if (self.y >= (480+10)) and (self.y < (480+10+2)):
+            self.vsync.prepare(0)
+        else:
+            self.vsync.prepare(1)
+            
+        if (self.x >= (640+16)) and ( self.x < (640+16+96)):
+            self.hsync.prepare(0)
+        else:
+            self.hsync.prepare(1)
         
         self.x += 1
         if (self.x >= 800):
