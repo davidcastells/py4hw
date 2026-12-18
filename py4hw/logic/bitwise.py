@@ -1098,7 +1098,7 @@ class OneHotDemux(Logic):
             
         
 class SelectDefault(Logic):
-    def __init__(self, parent, name, sels, ins, default, r):
+    def __init__(self, parent, name, sels, ins, default, r, useWireNames=False):
         """
         Implements a multiplexer with a default value.
 
@@ -1116,7 +1116,9 @@ class SelectDefault(Logic):
             Default output value when no selection signal is high.
         r : Wire
             Output wire that will receive the selected input value or the default value.
-        
+        useWireNames : Boolean
+            True if use wire names for inputs and outputs.
+            
         Notes
         -----
         If no selection signal is high, the default value is selected.
@@ -1130,9 +1132,13 @@ class SelectDefault(Logic):
         
         for idx, sel in enumerate(sels):
             inv = ins[idx]
-            self.addIn('sel{}'.format(idx), sel)
-            self.addIn('in{}'.format(idx), inv)
-            previnput = self.wire('t{}'.format(idx), r.getWidth())
+            
+            selname = f'sel{idx}' if not(useWireNames) else sel.name
+            inname = f'in{idx}' if not(useWireNames) else inv.name
+            
+            self.addIn(selname, sel)
+            self.addIn(inname, inv)
+            previnput = self.wire(f't{idx}', r.getWidth())
             Mux2(self, 'mux{}'.format(idx), sel, previnput, inv, nextoutput)
             
             nextoutput = previnput
