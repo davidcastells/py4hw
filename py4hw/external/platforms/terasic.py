@@ -70,6 +70,22 @@ class AudioInterface(py4hw.Interface):
         self.AUD_XCK = self.addSourceToSink('AUD_XCK', 1)
         self.AUD_BCLK = self.addSourceToSink('AUD_BCLK', 1)
 
+
+class DE0SDRAMInterface(py4hw.Interface):
+    def __init__(self, parent, name:str):
+        super().__init__(parent, name)
+        
+        self.cs_n = self.addSourceToSink('cs_n', 1)
+        self.ras_n = self.addSourceToSink('ras_n', 1)
+        self.cas_n = self.addSourceToSink('cas_n', 1)
+        self.we_n = self.addSourceToSink('we_n', 1)
+        self.ba = self.addSourceToSink('ba', 2)
+        self.a = self.addSourceToSink('a', 12)
+        self.dqm = self.addSourceToSink('dqm', 2) # Byte enables
+        self.dq_i = self.addSinkToSource('dq_i', 16)
+        self.dq_o = self.addSourceToSink('dq_o', 16)
+        self.dq_oe = self.addSourceToSink('dq_oe', 1)
+
     
 class DE0(py4hw.HWSystem):
     
@@ -240,6 +256,35 @@ class DE0(py4hw.HWSystem):
         
         return [wins, wouts, woes]
     
+    def getSDRAM(self):
+        sdram = DE0SDRAMInterface(self, 'sdram')
+
+        self.addOut('DRAM_CS_N', sdram.cs_n)
+        self.addOut('DRAM_RAS_N', sdram.ras_n)
+        self.addOut('DRAM_CAS_N', sdram.cas_n)
+        self.addOut('DRAM_WE_N', sdram.we_n)
+        self.addOut('DRAM_BA', sdram.ba)        
+        self.addOut('DRAM_A', sdram.a)
+
+        ldqm = self.wire('dram_ldqm')
+        udqm = self.wire('dram_udqm')
+        
+        py4hw.Bit(self, 'ldqm', sdram.dqm, 0, ldqm)
+        py4hw.Bit(self, 'udqm', sdram.dqm, 1, udqm)
+        
+        self.addOut('DRAM_UDQM', udqm)
+        self.addOut('DRAM_LDQM', ldqm)
+
+        dram_dq = self.addInOut('DRAM_DQ', self.wire('dram_dq', 16))
+        
+        #py4hw.BidirBuf(self, 'DRAM_DQ', sdram.dq_i, sdram.dq_o, sdram.dq_oe, dram_dq)
+
+        from py4hw.external.altera.ip.cycloneiii import cycloneiii_io_buf
+        cycloneiii_io_buf(self, 'DRAM_DQ', sdram.dq_i, sdram.dq_o, sdram.dq_oe, dram_dq)
+                
+        return sdram
+        
+
     
     def getI2C(self):
         fpga_i2c_sclk = self.addOut('FPGA_I2C_SCLK', self.wire('FPGA_I2C_SCLK'))
