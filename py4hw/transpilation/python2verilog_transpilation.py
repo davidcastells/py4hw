@@ -817,7 +817,7 @@ class Python2VerilogTranspiler:
         node = ReplaceConstant().visit(node)
         node = ReplaceAssign().visit(node)
 
-        node.wires.wires = [VerilogWire(p) for p in classification.ports]
+        node.wires.wires = [] # [VerilogWire(p) for p in classification.ports]
         node.wires.variables = classification.declarations()
         return node
 
@@ -885,7 +885,7 @@ class Python2VerilogTranspiler:
         node = ReplaceIfExp().visit(node)
         node = ReplaceDocStrings().visit(node)
 
-        node.wires.wires = [VerilogWire(p) for p in classification.ports]
+        node.wires.wires =[] # [VerilogWire(p) for p in classification.ports]
         node.wires.variables = classification.declarations()
         return node
         
