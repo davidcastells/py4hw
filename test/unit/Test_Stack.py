@@ -15,6 +15,7 @@ class Test_Stack:
         hw = py4hw.HWSystem()
 
         din = hw.wire('din', 8)
+        pre_dout = hw.wire('pre_dout', 8)
         dout = hw.wire('dout', 8)
 
         
@@ -27,7 +28,7 @@ class Test_Stack:
         py4hw.Sequence(hw, 'push', [0,1,0,0,0], push)
         py4hw.Sequence(hw, 'pop', [0,0,1,0,0], pop)
 
-        py4hw.Stack_ShiftRegister(hw, 'stack', din, dout, push, pop, None, None, 3)
+        py4hw.Stack_ShiftRegister(hw, 'stack', din, pre_dout, dout, push, pop, None, None, 3)
         
         sim = hw.getSimulator()
         
@@ -50,6 +51,7 @@ class Test_Stack:
         hw = py4hw.HWSystem()
 
         din = hw.wire('din', 8)
+        pre_dout = hw.wire('pre_dout', 8)
         dout = hw.wire('dout', 8)
 
         
@@ -62,7 +64,7 @@ class Test_Stack:
         py4hw.Sequence(hw, 'push', [0,1,1,0,0], push)
         py4hw.Sequence(hw, 'pop', [0,0,0,1,1], pop)
 
-        py4hw.Stack_ShiftRegister(hw, 'stack', din, dout, push, pop, None, None, 3)
+        py4hw.Stack_ShiftRegister(hw, 'stack', din, pre_dout, dout, push, pop, None, None, 3)
         
         sim = hw.getSimulator()
         
