@@ -259,6 +259,16 @@ class DE0(py4hw.HWSystem):
     def getSDRAM(self):
         sdram = DE0SDRAMInterface(self, 'sdram')
 
+        clk = self.getTop().clockDriver.wire
+        assert isinstance(clk, py4hw.Wire)
+        
+        clk_enable = self.wire('sdram_clk_enable')
+        
+        self.addOut('DRAM_CLK', clk)
+        self.addOut('DRAM_CKE', clk_enable)
+        
+        py4hw.Constant(self, 'sdram_clk_enable', 1, clk_enable)
+        
         self.addOut('DRAM_CS_N', sdram.cs_n)
         self.addOut('DRAM_RAS_N', sdram.ras_n)
         self.addOut('DRAM_CAS_N', sdram.cas_n)
