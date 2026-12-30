@@ -262,11 +262,13 @@ class DE0(py4hw.HWSystem):
         clk = self.getTop().clockDriver.wire
         assert isinstance(clk, py4hw.Wire)
         
+        sdram_clk = self.wire('sdram_clk')        
         clk_enable = self.wire('sdram_clk_enable')
         
-        self.addOut('DRAM_CLK', clk)
+        self.addOut('DRAM_CLK', sdram_clk)
         self.addOut('DRAM_CKE', clk_enable)
         
+        py4hw.Buf(self, 'sdram_clk', clk, sdram_clk)
         py4hw.Constant(self, 'sdram_clk_enable', 1, clk_enable)
         
         self.addOut('DRAM_CS_N', sdram.cs_n)
