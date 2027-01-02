@@ -48,7 +48,7 @@ class Python2StructuralObject:
             the equivalent RTL
 
         '''
-        module = getMethod(self.obj, self.methodName)
+        module = getMethodASTInspectingLiveObject(self.obj, self.methodName)
     
         
         node = ReplaceBasic1().visit(module)        
@@ -65,11 +65,11 @@ class HLSCircuit(py4hw.Logic):
         ic = 0
         
         # copy the reference circuit interface
-        for inPort in obj.inPorts:
+        for inPort in obj.inPorts.values():
             ip = self.addIn(inPort.name, inPort.wire)
             wires[inPort.name] = ip
             
-        for outPort in obj.outPorts:
+        for outPort in obj.outPorts.values():
             # @todo in the future we should disconnect behavioural and reuse
             # the wire, instead of creating a new wire
             
