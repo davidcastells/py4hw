@@ -1531,8 +1531,8 @@ class CircuitAnalysis:
     def getAllPorts(obj:Logic) -> list:
         ret = []
         
-        ret.extend(obj.inPorts)
-        ret.extend(obj.outPorts)
+        ret.extend(obj.inPorts.values())
+        ret.extend(obj.outPorts.values())
             
         return ret
     
@@ -1570,17 +1570,17 @@ class CircuitAnalysis:
         """
         ret = []
         
-        for p in obj.inPorts:
+        for p in obj.inPorts.values():
             ret.append(p.name)
             
-        for p in obj.outPorts:
+        for p in obj.outPorts.values():
             ret.append(p.name)
             
         return ret
 
     @staticmethod
     def has_clk_enable(obj:Logic) -> bool:
-        input_port_names = [p.name for p in obj.inPorts]
+        input_port_names = obj.inPorts.keys()
         return 'clk_enable' in input_port_names
         
     @staticmethod
@@ -1601,10 +1601,10 @@ class CircuitAnalysis:
         """
         ret = []
         
-        for p in obj.inPorts:
+        for p in obj.inPorts.values():
             ret.append(p.wire)
             
-        for p in obj.outPorts:
+        for p in obj.outPorts.values():
             ret.append(p.wire)
             
         return ret
