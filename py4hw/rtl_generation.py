@@ -159,15 +159,18 @@ def getWireNames(obj:Logic):
                 ret[wire] = wire.name
  
     # overwrite the wires that are part of the interface
-    for inp in obj.inPorts:
-        ret[inp.wire]= getPortName(inp) 
+    for key in obj.inPorts.keys():
+        inp = obj.inPorts[key]
+        ret[inp.wire]= key 
         link = ","
 
-    for outp in obj.outPorts:
-        ret[outp.wire] = getPortName(outp) 
+    for key in obj.outPorts.keys():
+        outp = obj.outPorts[key]
+        ret[outp.wire] = key
         
-    for outp in obj.inOutPorts:
-        ret[outp.wire] = getPortName(outp) 
+    for key in obj.inOutPorts:
+        outp = obj.outPorts[key]
+        ret[outp.wire] = key
  
     wire_names_cache_obj = obj
     wire_names_cache = ret
@@ -191,12 +194,12 @@ def collectPortWires( obj:Logic):
     """
     ret = []
     
-    for inp in obj.inPorts:
+    for inp in obj.inPorts.values():
         wire = inp.wire 
         if (not(wire is None)):
             ret.append(inp.wire)
 
-    for outp in obj.outPorts:
+    for outp in obj.outPorts.values():
         wire = outp.wire 
         if (not(wire is None)):
             ret.append(outp.wire)
@@ -242,6 +245,7 @@ def getValidVerilogName(name):
     return name
     
 def getPortName(p):
+    assert isinstance(p, InPort) or isinstance(p, OutPort)
     return getValidVerilogName(p.name)
 
 def getWireName(scope:Logic, w:Wire):
@@ -746,16 +750,19 @@ class VerilogGenerator:
             str += "input {}".format(clkname)
             link = ",\n\t"
         
-        for inp in obj.inPorts:
-            str += link +  "input " + getWidthInfo(inp.wire) + " " + getPortName(inp)+ ""
+        for key in obj.inPorts.keys():
+            inp = obj.inPorts[key]
+            str += link +  "input " + getWidthInfo(inp.wire) + " " + key + ""
             link = ",\n\t"
 
-        for outp in obj.outPorts:
-            str += link + "output " + reg + getWidthInfo(outp.wire) + " " + getPortName(outp)+ ""
+        for key in obj.outPorts.keys():
+            outp = obj.outPorts[key]
+            str += link + "output " + reg + getWidthInfo(outp.wire) + " " + key + ""
             link = ",\n\t"
 
-        for outp in obj.inOutPorts:
-            str += link + "inout " + reg + getWidthInfo(outp.wire) + " " + getPortName(outp)+ ""
+        for key in obj.inOutPorts.keys():
+            outp = obj.inOutPorts[key]
+            str += link + "inout " + reg + getWidthInfo(outp.wire) + " " + key + ""
             link = ",\n\t"
             
         str += ");\n"
@@ -893,7 +900,7 @@ class VerilogGenerator:
         # get the wire names from the instantiator
         wireName = getWireNames(child.parent)
         
-        for inp in child.inPorts:
+        for inp in child.inPorts.values():
             if (inp.wire is None):
                 raise Exception('Input port {} from {} not connected to any wire'.format(inp.name, child.getFullPath()));
                 
@@ -903,7 +910,7 @@ class VerilogGenerator:
             str += link +  "." + getPortName(inp) + "("+wireName[inp.wire]+")"
             link = ","
 
-        for outp in child.outPorts:
+        for outp in child.outPorts.values():
             if (outp.wire is None):
                 raise Exception('Output port {} from {} not connected to any wire'.format(outp.name, child.getFullPath()));
 
