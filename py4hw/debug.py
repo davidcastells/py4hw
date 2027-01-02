@@ -91,10 +91,10 @@ def getPorts(obj):
     # For an interface, it resturns the ports of its source 
     ret = []
     if (isinstance(obj, Logic)):
-        for ip in obj.inPorts:
+        for ip in obj.inPorts.values():
             ret.append(ip)
     
-        for ip in obj.outPorts:
+        for ip in obj.outPorts.values():
             ret.append(ip)
     elif (isinstance(obj, Interface)):
 
@@ -140,14 +140,14 @@ def getInterfaceWires(obj:Interface):
 def _getPortValues(obj:Logic, sfmt:str):
     ret = '('
     link = ''
-    for ip in obj.inPorts:
+    for ip in obj.inPorts.values():
         ret = ret + link + ip.name + '=' + sfmt.format(ip.wire.get()) 
         link = ','
         
     ret = ret + ') -> ('
     
     link = ''
-    for ip in obj.outPorts:
+    for ip in obj.outPorts.values():
         ret = ret + link + ip.name + '=' + sfmt.format(ip.wire.get()) 
         link = ','
         
@@ -188,7 +188,7 @@ def checkPortParent(port, obj:Logic):
 def checkPort(port):
     parent = port.parent # parent logic
     
-    if (not(port in parent.inPorts or port in parent.outPorts)):
+    if (not(port in parent.inPorts.values() or port in parent.outPorts.values())):
         raise Exception('ERROR: {} not port of parent {}'.format(port.name, parent.getFullPath()) )
     
 def checkIntegrity(obj:Logic):
@@ -208,14 +208,14 @@ def checkIntegrity(obj:Logic):
     """
     
     # check that the parents of ports are referering to the same entity
-    for inP in obj.inPorts:
+    for inP in obj.inPorts.values():
         checkPortParent(inP, obj)
 
-    for outP in obj.inPorts:
+    for outP in obj.inPorts.values():
         checkPortParent(outP, obj)
             
     # check that wires of ports are connected
-    for inP in obj.inPorts:
+    for inP in obj.inPorts.values():
         wire = inP.wire
         sinks = wire.getSinks()
         source = wire.getSource() # gets the source port
@@ -227,7 +227,7 @@ def checkIntegrity(obj:Logic):
             
         checkPort(source)
             
-    for outP in obj.outPorts:
+    for outP in obj.outPorts.values():
         wire = outP.wire
         sinks = wire.getSinks()
         source = wire.getSource()
