@@ -1,4 +1,4 @@
-
+import warnings
         
 class Logic:
     """
@@ -19,9 +19,9 @@ class Logic:
 
             parent.children[instanceName] = self
 
-        self.inPorts = []   # in ports are a sorted list
-        self.outPorts = []  # out ports are a sorted list
-        self.inOutPorts = [] # in/out ports
+        self.inPorts = {}   # ports are stored as a dictionary from version 2027.1 (previously they were stored as a sorted list)
+        self.outPorts = {}  # ports are stored as a dictionary from version 2027.1 (previously they were stored as a sorted list)
+        self.inOutPorts = {} # in/out ports
         self.sources = []   # list of InterfaceSource objects
         self.sinks = []     # List of InterfaceSink objects
     
@@ -34,35 +34,50 @@ class Logic:
         
     def addIn(self, name , wire):
         port = InPort(self, name, wire)
-        self.inPorts.append(port)
+        assert (name not in self.inPorts.keys())
+        assert (name not in self.outPorts.keys())
+        assert (name not in self.inOutPorts.keys())
+        self.inPorts[name] = port
         return wire;
     
     def getInPortByName(self, name):
-        for port in self.inPorts:
-            if (port.name == name):
-                return port
-        return None
+        warnings.warn("getInPortByName() is deprecated since version 2027.1, use dictionary access .inPorts[<name>] instead.",
+                      DeprecationWarning, stacklevel=2)
+        
+        if (name not in self.inPorts.keys()):
+            return None
+        
+        return self.inPorts[name]
 
     def getOutPortByName(self, name):
-        for port in self.outPorts:
-            if (port.name == name):
-                return port
-        return None
+        warnings.warn("getOutPortByName() is deprecated since version 2027.1, use dictionary access .outPorts[<name>] instead.",
+                      DeprecationWarning, stacklevel=2)
+        
+        if (name not in self.outPorts.keys()):
+            return None
+        
+        return self.outPorts[name]
         
     def reconnectIn(self, name, wire):
         # there is already a port with this name, but we just one to change the wire assigned
-        port = self.getInPortByName(name)
+        port = self.inPorts[name]
         port.wire = wire
         
         
     def addOut(self, name, wire):
         port = OutPort(self, name, wire)
-        self.outPorts.append(port)
+        assert (name not in self.inPorts.keys())
+        assert (name not in self.outPorts.keys())
+        assert (name not in self.inOutPorts.keys())
+        self.outPorts[name] = port
         return wire;
     
     def addInOut(self, name, wire):
         port = InOutPort(self, name, wire)
-        self.inOutPorts.append(port)
+        assert (name not in self.inPorts.keys())
+        assert (name not in self.outPorts.keys())
+        assert (name not in self.inOutPorts.keys())
+        self.inOutPorts[name] = port
         return wire;
 
     def addParameter(self, name, value):
@@ -121,14 +136,14 @@ class Logic:
             wire = obj[1]
             portname = name + obj[0]
             port = OutPort(self, portname, wire)
-            self.outPorts.append(port)
+            self.outPorts[portname] = port
             ports.append(port)
         
         for obj in interface.sinkToSource:
             wire = obj[1]
             portname = name + obj[0]
             port = InPort(self, portname, wire)
-            self.inPorts.append(port)
+            self.inPorts[portname] = port
             ports.append(port)
 
         self.sources.append(InterfaceSource(name, ports))
@@ -157,13 +172,13 @@ class Logic:
             wire = obj[1]
             portname = name + obj[0]
             port = InPort(self, portname, wire)
-            self.inPorts.append(port)
+            self.inPorts[portname] = port
             ports.append(port)
         for obj in interface.sinkToSource:
             wire = obj[1]
             portname = name + obj[0]
             port = OutPort(self, portname, wire)
-            self.outPorts.append(port)
+            self.outPorts[portname] = port
             ports.append(port)
             
         self.sinks.append(InterfaceSink(name, ports))
