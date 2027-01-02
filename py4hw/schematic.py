@@ -1027,7 +1027,7 @@ class Schematic:
                 
             inports = obj.inPorts
         
-        for inp in inports:
+        for inp in inports.values():
             wire = inp.wire
             
             for src in self.sources:
@@ -1054,6 +1054,7 @@ class Schematic:
         """
         obj = sym.obj
         
+        
         ret = []
         
         if (isinstance(obj, InPort)):
@@ -1069,7 +1070,7 @@ class Schematic:
             if (not(hasattr(obj, 'outPorts'))):
                 raise Exception('obj {} from type {} {} has not out ports'.format(obj.getFullPath(), type(obj), isinstance(obj, InPort)))
                 
-            outports = obj.outPorts
+            outports = obj.outPorts.values()
         
         for outp in outports:
             wire = outp.wire
@@ -1582,7 +1583,8 @@ class Schematic:
         self._expand_symbol_matrix(nr, nc+1) # we force a column for inputs
         
         r = 0
-        for inp in self.sys.inPorts:
+        for inp in self.sys.inPorts.values():
+            assert isinstance(inp, InPort)
             isym = InPortSymbol(inp, 0, 0)
             self.objs.append(isym)
             self.sources.append({'symbol':isym, 'x':15, 'y':8+5, 'port':inp})
@@ -1624,12 +1626,14 @@ class Schematic:
         self.objs.append(isym)
 
         i = 0
-        for inp in child.inPorts:
+        for inp in child.inPorts.values():
+            assert isinstance(inp, InPort)
             #print('adding inport ', child, inp.name)
             self.sinks.append({'symbol':isym, 'x':0, 'y':0, 'port':inp})
             i = i+1
         i = 0
-        for inp in child.outPorts:
+        for inp in child.outPorts.values():
+            assert isinstance(inp, OutPort)
             #print('adding outport ', child, inp.name)
             self.sources.append({'symbol':isym, 'x':isym.getWidth(), 'y':8, 'port':inp})
             i = i+1
@@ -1668,7 +1672,8 @@ class Schematic:
         
         self.firstOutput = len(self.objs)
         
-        for inp in self.sys.outPorts:
+        for inp in self.sys.outPorts.values():
+            assert isinstance(inp, OutPort)
             osym = OutPortSymbol(inp, self.x, self.y)
             self.objs.append(osym)
             self.sinks.append({'symbol':osym, 'x':0, 'y':8+5, 'port':inp})
@@ -1676,7 +1681,8 @@ class Schematic:
             self.symbol_matrix[r, nc] = osym
             r += 1
 
-        for inp in self.sys.inOutPorts:
+        for inp in self.sys.inOutPorts.values():
+            assert isinstance(inp, InOutPort)
             osym = InOutPortSymbol(inp, self.x, self.y)
             self.objs.append(osym)
             self.sinks.append({'symbol':osym, 'x':0, 'y':8+5, 'port':inp})
@@ -2132,13 +2138,15 @@ class Schematic:
         if not(hasattr(symbol.obj, 'inPorts')):
             return
         
-        for port in symbol.obj.inPorts:
+        for port in symbol.obj.inPorts.values():
+            assert isinstance(port, InPort)
             wire = port.wire
             pos = symbol.getPortSinkPos(port)
             self.canvas.drawText(symbol.x + pos[0] - portvaluemargin,
                                  symbol.y + pos[1] - gridsize * 2,
                                  '{:X}'.format(wire.get()), 'w')
-        for port in symbol.obj.outPorts:
+        for port in symbol.obj.outPorts.values():
+            assert isinstance(port, OutPort)
             wire = port.wire
             pos = symbol.getPortSourcePos(port)
             self.canvas.drawText(symbol.x + pos[0] + portvaluemargin,
@@ -2243,7 +2251,7 @@ class Schematic:
                 if srcobj.obj is None:
                     outwires = []
                 else:
-                    outwires = [outport.wire for outport in srcobj.obj.outPorts]
+                    outwires = [outport.wire for outport in srcobj.obj.outPorts.values()]
             
             if isinstance(trgobj, InPortSymbol):
                 inwires = []
@@ -2256,7 +2264,7 @@ class Schematic:
                 if trgobj.obj is None:
                     inwires = []
                 else:
-                    inwires = [inport.wire for inport in trgobj.obj.inPorts]
+                    inwires = [inport.wire for inport in trgobj.obj.inPorts.values()]
         
                 
             # Find intersection of wires
