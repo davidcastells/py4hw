@@ -123,8 +123,17 @@ class VGATestPattern(py4hw.Logic):
         self.r.prepare(vr)
         self.g.prepare(vg)
         self.b.prepare(vb)
-        self.vactive.prepare(1 if self.y < 480 else 0)
-        self.hactive.prepare(1 if self.x < 640 else 0)
+        
+        
+        if self.y < 480:
+            self.vactive.prepare(1)
+        else:
+            self.vactive.prepare(0)
+            
+        if self.x < 640 :
+            self.hactive.prepare(1) 
+        else:
+            self.hactive.prepare(0)
         
         self.x += 1
         if (self.x >= 840):
