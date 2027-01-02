@@ -34,7 +34,24 @@ In fact, you can generate Verilog code at a very fine-grain.
 - Support for existing Hardware platforms (Terasic DE0, and DE1SoC so far)
 
 
-[Follow the jump start tutorial in a jypyter notebook!](tutorial/README.md) or access the static html version [here](https://davidcastells.github.io/py4hw/)
+[Follow the jump start tutorial in a Jupyter notebook](tutorial/README.md), or access the [static HTML documentation](https://davidcastells.github.io/py4hw/).
+
+## Installation
+
+py4hw requires Python 3.10 or newer. From the repository root, install it and
+its runtime dependencies with:
+
+```bash
+python -m pip install .
+```
+
+For a development checkout, you can install the package in editable mode and
+run the unit tests:
+
+```bash
+python -m pip install -e .
+python -m pytest
+```
 
 
 ## Contributing ##
