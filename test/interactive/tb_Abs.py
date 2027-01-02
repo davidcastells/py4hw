@@ -34,8 +34,8 @@ dut = py4hw.Abs(hw, "abs", a, r)
 #py4hw.gui.Workbench(hw)
 
 all_wires = list(dut._wires.values())
-all_wires.extend([p.wire for p in dut.inPorts])
-all_wires.extend([p.wire for p in dut.outPorts])
+all_wires.extend([p.wire for p in dut.inPorts.values()])
+all_wires.extend([p.wire for p in dut.outPorts.values()])
 print(all_wires)
 
 monitors = []
