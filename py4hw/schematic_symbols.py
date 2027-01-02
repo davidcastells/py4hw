@@ -53,14 +53,14 @@ class LogicSymbol:
     def getInPortsWidth(self):
         inMaxWidth = 0
         if (hasattr(self.obj, 'inPorts')):
-            for idx, port in enumerate(self.obj.inPorts):
+            for idx, port in enumerate(self.obj.inPorts.values()):
                 inMaxWidth = max(inMaxWidth, self.getTextExtend(port.name))
         return inMaxWidth
     
     def getOutPortsWidth(self):
         outMaxWidth = 0
         if (hasattr(self.obj, 'outPorts')):
-            for idx, port in enumerate(self.obj.outPorts):
+            for idx, port in enumerate(self.obj.outPorts.values()):
                 outMaxWidth = max(outMaxWidth, self.getTextExtend(port.name))
         return outMaxWidth
                                 
@@ -73,7 +73,7 @@ class LogicSymbol:
 
     def getPortSourcePos(self, refport):
         selidx = -1
-        for idx, port in enumerate(self.obj.outPorts):
+        for idx, port in enumerate(self.obj.outPorts.values()):
             if (port.name == refport.name):
                 selidx = idx
                 
@@ -99,7 +99,7 @@ class LogicSymbol:
 
     def getPortSinkPos(self, portref):
         selidx = -1
-        for idx, port in enumerate(self.obj.inPorts):
+        for idx, port in enumerate(self.obj.inPorts.values()):
             if (port == portref):
                 selidx = idx
                 
@@ -164,7 +164,7 @@ class BinaryOperatorSymbol(LogicSymbol):
     
     def getPortSinkPos(self, refport):
         selidx = -1
-        for idx, port in enumerate(self.obj.inPorts):
+        for idx, port in enumerate(self.obj.inPorts.values()):
             if (port.name == refport.name):
                 selidx = idx
                 
@@ -371,7 +371,7 @@ class AndSymbol(LogicSymbol):
     def getPortSinkPos(self, refport):
         selidx = -1
         inlist = []
-        for idx, port in enumerate(self.obj.inPorts):
+        for idx, port in enumerate(self.obj.inPorts.values()):
             inlist.append(port.name)
             if (port.name == refport.name):
                 selidx = idx
@@ -729,7 +729,8 @@ class InstanceSymbol(LogicSymbol):
 
         y = y + LogicSymbol.portmargin
         
-        for inp in self.obj.inPorts:
+        for inp in self.obj.inPorts.values():
+            assert isinstance(inp, InPort)
             canvas.drawPolygon([x, x+ipw, x+ipw+iphh, x+ipw, x,x], [y, y, y+iphh, y+iph, y+iph,y])
             canvas.drawText(x+ipw+iph, y+iptm, text=inp.name , anchor='w')
             y = y+LogicSymbol.portpitch
@@ -737,14 +738,16 @@ class InstanceSymbol(LogicSymbol):
         y = self.y + LogicSymbol.namemargin + LogicSymbol.portmargin
         
 
-        for inp in self.obj.outPorts:
+        for inp in self.obj.outPorts.values():
+            assert isinstance(inp, OutPort)
             x = self.x + self.getWidth() - ipw - iphh 
             canvas.drawPolygon([x, x+ipw, x+ipw+iphh, x+ipw, x, x], [y, y, y+iphh, y+iph, y+iph, y])
             x = self.x + self.getWidth() - ipw - iph -iphh
             canvas.drawText(x, y+iptm, text=inp.name , anchor='e')
             y = y+LogicSymbol.portpitch
 
-        for inp in self.obj.inOutPorts:
+        for inp in self.obj.inOutPorts.values():
+            assert isinstance(inp, InOutPort)
             x = self.x + self.getWidth() - ipw - iphh 
             canvas.drawPolygon([x, x+ipw, x+ipw+iphh, x+ipw, x, x], [y, y, y+iphh, y+iph, y+iph, y])
             x = self.x + self.getWidth() - ipw - iph -iphh
