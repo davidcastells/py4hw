@@ -527,13 +527,13 @@ class Workbench():
                 port_id = detail_tv.insert(in_id, tkinter.END, text=inp.name, values=['out', sWidth, sValue], open=True)
                 visitedPorts.append(inp)
 
-        for inp in obj.inPorts:
+        for inp in obj.inPorts.values():
             if (inp not in visitedPorts):
                 sWidth = inp.wire.getWidth()
                 sValue = hex(inp.wire.get())
                 in_id = detail_tv.insert("", tkinter.END, text=inp.name, values=['in', sWidth, sValue], open=True)
 
-        for outp in obj.outPorts:
+        for outp in obj.outPorts.values():
             if (outp not in visitedPorts):
                 sWidth = outp.wire.getWidth()
                 sValue = hex(outp.wire.get())
