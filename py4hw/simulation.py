@@ -151,7 +151,7 @@ class Simulator:
         
         sinks = []
         
-        for port in obj.outPorts:
+        for port in obj.outPorts.values():
             if (port.wire is None):
                 #raise Exception('Unconnected wire to {}'.format(port.getFullPath()))
                 # skip unconnected ports
