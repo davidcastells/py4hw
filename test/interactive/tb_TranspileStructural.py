@@ -72,7 +72,7 @@ dut = FSM(hw, 'test', a, r)
 
 if (True):
     # Low level tests
-    module = py2s.getMethod(dut, 'clock')
+    module = py2s.getMethodASTInspectingLiveObject(dut, 'clock')
     
     node = py2s.ReplaceBasic1().visit(module)        
     node = py2s.ReplaceBasic2().visit(node)        
