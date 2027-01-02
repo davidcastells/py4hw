@@ -110,7 +110,8 @@ class Test_RtlGeneration:
         err_wire = None # sys.wire('error')
         
         #manipulate a ports wire to introduce an error
-        counter.children['reg'].inPorts[0].wire = err_wire
+        
+        counter.children['reg'].inPorts['d'].wire = err_wire
         
         try:
             rtlgen = py4hw.VerilogGenerator(sys)
@@ -138,7 +139,7 @@ class Test_RtlGeneration:
         err_wire = None # sys.wire('error')
         
         #manipulate a ports wire to introduce an error
-        counter.children['reg'].outPorts[0].wire = err_wire
+        counter.children['reg'].outPorts['q'].wire = err_wire
         
         try:
             rtlgen = py4hw.VerilogGenerator(sys)
