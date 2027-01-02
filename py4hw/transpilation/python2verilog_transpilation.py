@@ -374,7 +374,7 @@ class AttributeUsage(ast.NodeVisitor):
 
     def __init__(self, obj):
         self.obj = obj
-        self.ports = [p.name for p in list(obj.inPorts) + list(obj.outPorts)]
+        self.ports = [p.name for p in list(obj.inPorts.values()) + list(obj.outPorts.values()) + list(obj.inOutPorts.values())]
         self.written, self.read = {}, {}
         self.assigned, self.loaded = {}, {}
 
@@ -1459,8 +1459,9 @@ class ResolveDictionaryPorts(TracedTransformer):
     def __init__(self, obj):
         super().__init__()
         self.obj = obj
-        self.portNames = set(p.name for p in obj.inPorts) | \
-                         set(p.name for p in obj.outPorts)
+        self.portNames = set(obj.inPorts.keys()) | \
+                         set(obj.outPorts.keys()) | \
+                         set(obj.inOutPorts.keys())
 
     def visit_Subscript(self, node):
         node = self.generic_visit(node)
