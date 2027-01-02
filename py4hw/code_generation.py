@@ -124,11 +124,11 @@ def getWireNames(obj:Logic):
             ret[wire]= "w_" + wire.name
  
     # overwrite the wires that are part of the interface
-    for inp in obj.inPorts:
+    for inp in obj.inPorts.values():
         ret[inp.wire]= getPortName(inp) 
         link = ","
 
-    for outp in obj.outPorts:
+    for outp in obj.outPorts.values():
         ret[outp.wire] = getPortName(outp) 
         
     return ret
@@ -149,11 +149,11 @@ def collectPortWires( obj:Logic):
     """
     ret = []
     
-    for inp in obj.inPorts:
+    for inp in obj.inPorts.values():
         if (not(inp.wire is None)):
             ret.append(inp.wire)
 
-    for outp in obj.outPorts:
+    for outp in obj.outPorts.values():
         if (not(outp.wire is None)):
             ret.append(outp.wire)
 
@@ -193,6 +193,7 @@ def getValidVerilogName(name):
     return name
     
 def getPortName(p):
+    assert (isinstance(p, py4hw.InPort) or isinstance(p, py4hw.OutPort))
     return getValidVerilogName(p.name)
 
 def getWireName(scope:Logic, w:Wire):
@@ -702,11 +703,11 @@ class CflexHDLGenerator(VerilogGenerator):
             #link = ",\n\t"
             pass
         
-        for inp in obj.inPorts:
+        for inp in obj.inPorts.values():
             str += link +  "const " + getCWidthInfo(inp.wire) + "& " + getPortName(inp)+ ""
             link = ",\n\t"
 
-        for outp in obj.outPorts:
+        for outp in obj.outPorts.values():
             str += link + reg + getCWidthInfo(outp.wire) + "& " + getPortName(outp)+ ""
             link = ",\n\t"
             
