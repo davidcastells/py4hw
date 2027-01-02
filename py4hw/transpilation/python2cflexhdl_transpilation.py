@@ -14,6 +14,8 @@ import ast
 from .astutils import * 
 
 
+
+
 def getBody(node, slist):
     # the Module node contains a body, that contains a list, containting
     # a function definition with a body
@@ -47,7 +49,7 @@ class Python2VerilogTranspiler:
             the equivalent RTL
 
         '''
-        module = getMethod(self.obj, self.methodName)
+        module = getMethodASTInspectingLiveObject(self.obj, self.methodName)
     
         node = getBody(module, self.slist)
     
